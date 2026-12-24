@@ -1,7 +1,8 @@
 name: Claude autofix
 
 # When Validate or the Claude review fails on a pull request, Claude pushes a fix to that branch.
-# It runs from the default branch, holds secrets and executes PR code, so it only accepts branches of this repository.
+# It runs from the default branch, holds secrets and executes PR code, so it only accepts
+# branches of this repository whose pull request was opened by the owner or Claude, never dependency-update bots.
 
 on:
   workflow_run:
@@ -26,7 +27,6 @@ jobs:
       pull-requests: write
       id-token: write
     env:
-      GH_TOKEN: ${{ github.token }}
       BRANCH: ${{ github.event.workflow_run.head_branch }}
       FAILED_SHA: ${{ github.event.workflow_run.head_sha }}
       RUN_ID: ${{ github.event.workflow_run.id }}
@@ -41,11 +41,14 @@ jobs:
 
       - name: Decide whether to fix
         id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           skip() { echo "::notice title=Autofix skipped::$1"; exit 0; }
 
-          pr=$(gh pr list --head "$BRANCH" --state open --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
-          [ -n "$pr" ] || skip "No open pull request for this branch."
+          pr=$(gh pr list --head "$BRANCH" --state open --json number,isCrossRepository,author \
+            --jq '[.[] | select((.isCrossRepository | not) and (.author.login == env.GITHUB_REPOSITORY_OWNER or .author.login == "app/claude"))][0].number // empty')
+          [ -n "$pr" ] || skip "No open pull request by the owner or Claude for this branch."
           [ -f .github/actions/setup/action.yml ] || skip "The branch predates this workflow; merge ${{ github.event.repository.default_branch }} into it first."
           [ "$(git rev-parse HEAD)" = "$FAILED_SHA" ] || skip "The branch has moved on since this run."
 
