@@ -124,6 +124,15 @@ test('only missing indexes are created, and unbuilt ones are built once per coll
   assert.equal(report.online, all.length - 2);
 });
 
+test('index setup can be limited to the collections a migration creates', async () => {
+  const keyspaces = new Set();
+  await ensureIndexes({ query: async (statement) => {
+    if (!statement.startsWith('SELECT')) keyspaces.add(statement.match(/`_default`\.`(\w+)`/)[1]);
+    return { rows: [] };
+  } }, 'movies', '_default', ['identity', 'papiflix']);
+  assert.deepEqual([...keyspaces], ['identity', 'papiflix']);
+});
+
 test('one refused index does not stop the others', async () => {
   const report = await ensureIndexes({ query: async (statement) => {
     if (statement.startsWith('SELECT')) return { rows: [] };
@@ -145,16 +154,17 @@ function publisher({ fail = false } = {}) {
   });
   return { publish: publish.publishLibraryEvent, sent, settle: () => Promise.all(pending) };
 }
-const watched = (extra = {}) => ({ kind: 'watched', experience: 'papiflix', entry: { mediaId: '42', mediaProvider: 'tmdb', mediaType: 'movie', progressPercent: 10, ...extra } });
+const watched = (extra = {}, completed = false) => ({ kind: 'watched', experience: 'papiflix', entry: { mediaId: '42', mediaProvider: 'tmdb', mediaType: 'movie', ...extra }, progress: { completed } });
 
-test('playback saves are throttled per title, while finishing one is always sent', async (t) => {
+test('playback saves are throttled per title, while finishing one is sent at once', async (t) => {
   setEnv(t, { ABLY_API_KEY: 'fixture:key' });
   const { publish, sent, settle } = publisher();
   publish('user-a', watched());
-  publish('user-a', watched({ progressPercent: 11 }));
+  publish('user-a', watched());
   publish('user-a', watched({ mediaId: '43' }));
   publish('user-b', watched());
-  publish('user-a', watched({ progressPercent: 97 }));
+  publish('user-a', watched({}, true));
+  publish('user-a', watched({}, true));
   publish('user-a', { kind: 'library' });
   publish('user-a', { kind: 'library' });
   await settle();

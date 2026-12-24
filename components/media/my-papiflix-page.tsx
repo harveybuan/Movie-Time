@@ -54,7 +54,11 @@ function applyHistoryEvent(data: PersonalLibraryData, event: LibraryEvent): Pers
   const key = recordTitleKey(record);
   const current = data.history.find((item) => recordTitleKey(item) === key);
   if (current && String(current.watchedAt) > String(record.watchedAt)) return data;
-  return { ...data, history: [record, ...data.history.filter((item) => item !== current)] };
+  const episode = event.progress as unknown as PersonalLibraryData['progress'][number];
+  const progress = episode.completed
+    ? [episode, ...data.progress.filter((item) => recordTitleKey(item) !== key || item.season !== episode.season || item.episode !== episode.episode)]
+    : data.progress;
+  return { ...data, history: [record, ...data.history.filter((item) => item !== current)], progress };
 }
 
 export function MyPapiFlixPage() {

@@ -58,7 +58,7 @@ async function handlePOST(request: Request) {
   const result = await upsertWatchHistoryWithProgress(session.user.id, entry, experience);
   if (!result) return NextResponse.json({ skipped: 'deleted' });
 
-  publishLibraryEvent(session.user.id, { kind: 'watched', experience, entry: result.record });
+  publishLibraryEvent(session.user.id, { kind: 'watched', experience, entry: result.record, progress: result.progress });
   return NextResponse.json({ entry: result.record, progress: result.progress });
 }
 

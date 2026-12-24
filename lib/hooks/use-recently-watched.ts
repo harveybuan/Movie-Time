@@ -74,6 +74,9 @@ const uploadedUsers = new Set<string>();
 // When each title was last watched according to the most recent server list, so only newer local entries are uploaded.
 const serverWatchedAt = new Map<RecentlyWatchedNamespace, Map<string, number>>();
 
+// Titles removed here or on another device, so a list requested before the removal cannot bring them back.
+const removedAt = new Map<string, number>();
+
 function historyKey(entry: Pick<RecentlyWatchedEntry, 'id' | 'provider' | 'type'>) {
   return `${entry.provider}:${entry.type}:${entry.id}`;
 }
@@ -318,7 +321,8 @@ function parseRecentlyWatched(rawValue: string): RecentlyWatchedEntry[] {
       .map(normalizeEntry)
       .filter((entry): entry is RecentlyWatchedEntry => Boolean(entry))
       .sort((a, b) => b.watchedAt - a.watchedAt)
-      .slice(0, MAX_RECENTLY_WATCHED);
+      // Room for titles kept beyond the usual list until they are uploaded.
+      .slice(0, MAX_RECENTLY_WATCHED * 2);
   } catch {
     return [];
   }
@@ -673,7 +677,8 @@ function storeRecentlyWatched(namespace: RecentlyWatchedNamespace, entries: Rece
 /** Applies one title watched on another device. The newest viewing wins, so a late message never moves progress back. */
 export function applyRemoteHistoryEntry(record: ServerWatchHistoryEntry, namespace: RecentlyWatchedNamespace) {
   const entry = serverEntryToClient(record);
-  if (!entry || !isBrowser()) return;
+  // Before the first sync finishes there may be local titles still to upload; that sync brings this entry anyway.
+  if (!entry || !isBrowser() || !serverBaseline.has(namespace)) return;
   const serverEntries = applyTombstones([entry], readRecentlyWatchedTombstones(namespace));
   if (!serverEntries.length) return;
   storeRecentlyWatched(namespace, mergeRecentlyWatched({
@@ -726,6 +731,7 @@ export function removeRecentlyWatched(
 ) {
   if (!isBrowser()) return;
 
+  removedAt.set(`${namespace}:${historyKey(entry)}`, Date.now());
   const keys = getNamespaceKeys(namespace);
   const nextEntries = getRecentlyWatchedSnapshot(namespace).filter((candidate) => {
     return candidate.type !== entry.type || candidate.id !== entry.id || candidate.provider !== entry.provider;
@@ -850,6 +856,8 @@ export function useWatchHistorySync(namespace: RecentlyWatchedNamespace = 'papif
     if (!force && Date.now() - lastSyncedRef.current < 5_000) return true;
     inFlightRef.current = fetchKey;
     const fetchStartedAt = Date.now();
+    // A removal can reach the server while this list is on its way, which clears its tombstone.
+    const pendingRemovals = readRecentlyWatchedTombstones(namespace);
     try {
       const historyResponse = await fetch(`/api/watch-history?experience=${encodeURIComponent(namespace)}&includeProgress=1`, {
         cache: 'no-store',
@@ -870,8 +878,12 @@ export function useWatchHistorySync(namespace: RecentlyWatchedNamespace = 'papif
       const serverEntries = applyTombstones(
         (historyJson.entries ?? [])
           .map(serverEntryToClient)
-          .filter((entry): entry is RecentlyWatchedEntry => Boolean(entry)),
-        readRecentlyWatchedTombstones(namespace),
+          .filter((entry): entry is RecentlyWatchedEntry => Boolean(entry))
+          .filter((entry) => {
+            const removed = removedAt.get(`${namespace}:${historyKey(entry)}`) ?? 0;
+            return removed < fetchStartedAt || entry.watchedAt > removed;
+          }),
+        [...pendingRemovals, ...readRecentlyWatchedTombstones(namespace)],
       );
       const baseline = serverBaseline.get(namespace);
       const serverTimes = new Map(serverEntries.map((entry) => [historyKey(entry), entry.watchedAt]));
@@ -882,6 +894,11 @@ export function useWatchHistorySync(namespace: RecentlyWatchedNamespace = 'papif
       });
       // Until local progress is uploaded, a newer local entry must survive an older server copy untouched.
       const merged = mergeRecentlyWatched({ localEntries, preferServer: baseline !== undefined, serverEntries });
+      if (baseline === undefined) {
+        // The merged list is short. Titles it leaves out must stay until they have been uploaded.
+        const kept = new Set(merged.map(historyKey));
+        merged.push(...localEntries.filter((entry) => !kept.has(historyKey(entry)) && entry.watchedAt > (serverTimes.get(historyKey(entry)) ?? 0)));
+      }
 
       const keys = getNamespaceKeys(namespace);
       storeRecentlyWatched(namespace, merged);

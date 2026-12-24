@@ -50,7 +50,7 @@ async function main() {
         appendFileSync(auditPath, `\n[${new Date().toISOString()}] createCollection ${bucket.name}.${scopeName}.${name}\nResult: created\n`);
       }
     }
-    const indexes = await ensureIndexes(cluster, bucket.name, scopeName);
+    const indexes = await ensureIndexes(cluster, bucket.name, scopeName, COLLECTIONS);
     appendFileSync(auditPath, `\n[${new Date().toISOString()}] ensureIndexes ${bucket.name}.${scopeName}\nResult: ${JSON.stringify(indexes)}\n`);
     if (indexes.failed.length) throw new Error(`Index setup failed: ${indexes.failed.join('; ')}`);
     let copied = 0;

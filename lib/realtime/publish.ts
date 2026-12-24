@@ -14,9 +14,9 @@ let rest: Ably.Rest | null = null;
 
 function isThrottled(userId: string, event: LibraryEvent): boolean {
   if (event.kind !== 'watched') return false;
-  const { mediaId, mediaProvider, mediaType, season, episode, progressPercent } = event.entry;
-  if (typeof progressPercent === 'number' && progressPercent >= 95) return false;
-  const key = [userId, mediaProvider, mediaType, mediaId, season, episode].join(':');
+  const { mediaId, mediaProvider, mediaType, season, episode } = event.entry;
+  // Finishing is its own key, so the save that completes an episode is sent at once.
+  const key = [userId, mediaProvider, mediaType, mediaId, season, episode, event.progress.completed].join(':');
   const now = Date.now();
   if (now - (lastWatchedEvent.get(key) ?? 0) < WATCHED_INTERVAL_MS) return true;
   if (lastWatchedEvent.size >= MAX_TRACKED_TITLES) lastWatchedEvent.clear();
