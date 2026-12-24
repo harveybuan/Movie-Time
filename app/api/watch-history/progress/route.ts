@@ -3,8 +3,9 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { findRecords } from '@/lib/db/records';
 import { isMediaId, validateOptionalExperience } from '@/lib/validation/media-identity';
+import { withApiErrors } from '@/lib/api/with-api-errors';
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ progress: [] }, { status: 401 });
@@ -28,3 +29,5 @@ export async function GET(request: Request) {
 
   return NextResponse.json({ progress });
 }
+
+export const GET = withApiErrors('GET /api/watch-history/progress', handleGET);

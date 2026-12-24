@@ -1,27 +1,41 @@
+import { readEnv } from '@/lib/env';
 import type { Bucket, Cluster, Collection, Scope } from 'couchbase';
 
 type CouchbaseState = typeof globalThis & {
   papiflixCouchbase?: Promise<{ bucket: Bucket; cluster: Cluster; scope: Scope }>;
+  papiflixCouchbaseRetryAt?: number;
 };
 
 const globalState = globalThis as CouchbaseState;
 
+/**
+ * Set explicitly instead of through the SDK's `wanDevelopment` profile, which overrides these values and waits up to
+ * 120 s, holding every account request open while the database is down. A healthy connection takes about 250 ms.
+ */
+const TIMEOUTS = {
+  bootstrapTimeout: 8_000,
+  connectTimeout: 8_000,
+  kvTimeout: 5_000,
+  queryTimeout: 10_000,
+  resolveTimeout: 5_000,
+};
+/** After a failed connection, requests share that failure for this long instead of each waiting for their own. */
+const RETRY_COOLDOWN_MS = 10_000;
+
 function requiredEnvironment(name: string): string {
-  const value = process.env[name]?.trim();
+  // readEnv strips the literal quotes Vercel/Netlify keep from pasted .env lines.
+  const value = readEnv(name);
   if (!value) throw new Error(`${name} is not configured.`);
-  // Vercel's variable editor treats pasted .env quotes as literal characters.
-  if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-    return value.slice(1, -1);
-  }
   return value;
 }
 
 function optionalEnvironment(name: string, fallback: string): string {
-  return process.env[name]?.trim() ? requiredEnvironment(name) : fallback;
+  return readEnv(name) ?? fallback;
 }
 
 export async function getCouchbase() {
-  if (!globalState.papiflixCouchbase) {
+  if (!globalState.papiflixCouchbase || Date.now() >= (globalState.papiflixCouchbaseRetryAt ?? Infinity)) {
+    globalState.papiflixCouchbaseRetryAt = undefined;
     globalState.papiflixCouchbase = (async () => {
       const { connect } = await import('couchbase');
       const connectionString = requiredEnvironment('COUCHBASE_CONNECTION_STRING');
@@ -30,7 +44,7 @@ export async function getCouchbase() {
         cluster = await connect(connectionString, {
           username: requiredEnvironment('COUCHBASE_USERNAME'),
           password: requiredEnvironment('COUCHBASE_PASSWORD'),
-          configProfile: 'wanDevelopment',
+          timeouts: TIMEOUTS,
         });
       } catch (error) {
         console.error('Couchbase bootstrap failed', {
@@ -50,7 +64,7 @@ export async function getCouchbase() {
         throw error;
       }
     })().catch((error: unknown) => {
-      globalState.papiflixCouchbase = undefined;
+      globalState.papiflixCouchbaseRetryAt = Date.now() + RETRY_COOLDOWN_MS;
       throw error;
     });
   }

@@ -1,5 +1,10 @@
 import type { NextAuthConfig } from 'next-auth';
 
+import { normalizeAuthEnvironment } from '../env';
+
+// Runs before NextAuth() reads AUTH_URL/AUTH_SECRET, in both the proxy and the route handlers.
+normalizeAuthEnvironment();
+
 export const authConfig = {
   session: { strategy: 'jwt' },
   pages: { signIn: '/' },

@@ -8,25 +8,25 @@ import ts from 'typescript';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
+function loadTs(relativePath, requireFn) {
+  const filename = resolve(__dirname, '..', relativePath);
+  const compiled = ts.transpileModule(readFileSync(filename, 'utf8'), {
+    compilerOptions: { esModuleInterop: true, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const runtimeModule = { exports: {} };
+  new Function('require', 'exports', 'module', compiled)(requireFn, runtimeModule.exports, runtimeModule);
+  return runtimeModule.exports;
+}
+
 function loadConfigWithEnv(env) {
   const originalEnv = process.env;
   process.env = { ...originalEnv, ...env };
 
   try {
-    const filename = resolve(__dirname, '..', 'lib/config.ts');
-    const source = readFileSync(filename, 'utf8');
-    const compiled = ts.transpileModule(source, {
-      compilerOptions: {
-        esModuleInterop: true,
-        module: ts.ModuleKind.CommonJS,
-        target: ts.ScriptTarget.ES2020,
-      },
-    }).outputText;
-
-    const runtimeModule = { exports: {} };
-    const fn = new Function('exports', 'module', '__filename', '__dirname', compiled);
-    fn(runtimeModule.exports, runtimeModule, filename, dirname(filename));
-    return runtimeModule.exports.appConfig;
+    return loadTs('lib/config.ts', (name) => {
+      if (name === './env') return loadTs('lib/env.ts', () => { throw new Error('lib/env.ts has no imports'); });
+      throw new Error(`Unexpected import: ${name}`);
+    }).appConfig;
   } finally {
     process.env = originalEnv;
   }

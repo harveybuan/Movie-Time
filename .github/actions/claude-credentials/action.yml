@@ -1,0 +1,25 @@
+name: Check Claude credentials
+description: Lets a workflow skip its Claude steps, with a notice, until a credential secret is added.
+
+inputs:
+  oauth-token:
+    required: false
+  api-key:
+    required: false
+outputs:
+  available:
+    description: "'true' when either credential is set"
+    value: ${{ steps.check.outputs.available }}
+
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      env:
+        AVAILABLE: ${{ inputs.oauth-token != '' || inputs.api-key != '' }}
+      run: |
+        echo "available=$AVAILABLE" >> "$GITHUB_OUTPUT"
+        if [ "$AVAILABLE" != true ]; then
+          echo "::notice title=Claude skipped::Add the CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY repository secret to enable this."
+        fi

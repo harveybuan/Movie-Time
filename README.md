@@ -56,6 +56,23 @@ This workflow uses the environment settings already configured on Vercel and doe
 - Use `.github/workflows/validate.yml` as the validation gate in CI.
 - See `infrastructure/README.md` for environment variables and deployment notes.
 
+## Automated maintenance
+
+| Workflow | Runs | Does |
+| --- | --- | --- |
+| `validate.yml` | Every PR and push to `main` | Tests, types, lint, production build and the page JavaScript budget |
+| `claude-review.yml` | Every push to a PR | Reviews correctness, security and performance; fails on findings that must be fixed |
+| `claude-autofix.yml` | When either check above fails on a PR | Claude pushes a fix to the PR branch, at most twice |
+| `site-health.yml` | Every 3 hours; performance review on Mondays | Probes production, tracks problems in a `site-health` issue, and has Claude open a PR when the code is at fault |
+
+Claude never merges. Setup, once:
+
+1. Install the [Claude GitHub App](https://github.com/apps/claude) on this repository.
+2. Add one repository secret: `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`, uses a Claude subscription) or `ANTHROPIC_API_KEY` (billed per use). Without it the Claude steps skip with a notice and everything else still runs.
+3. Optionally set the `PRODUCTION_URL` repository variable; the default is `https://papiflix.vercel.app`.
+
+The workflows take effect once they are on `main`. To run the probe by hand, use `node scripts/health-check.mjs [url]`.
+
 ## Database
 
 The web app uses Couchbase Capella for user accounts, OAuth accounts, bookmarks, comments, and watch progress. Configure `COUCHBASE_CONNECTION_STRING`, `COUCHBASE_USERNAME`, `COUCHBASE_PASSWORD`, `COUCHBASE_BUCKET`, and `COUCHBASE_SCOPE` in the server environment. The `identity` collection holds shared users, OAuth accounts, sessions, and verification tokens. The `papiflix`, `papianime`, and `mangadex` collections hold each experience's bookmarks, comments, and watch history/progress. `papimanga` records are stored in `mangadex`.

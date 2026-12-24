@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { saveRecord, stableRecordId } from '@/lib/db/records';
 import { titleExperience, trailerHistorySchema } from '@/lib/media/personal-library-validation';
+import { withApiErrors } from '@/lib/api/with-api-errors';
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const session = await auth();
   const headers = { 'Cache-Control': 'private, no-store' };
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers });
@@ -17,3 +18,5 @@ export async function POST(request: Request) {
   });
   return NextResponse.json({ trailer: record }, { status: 201, headers });
 }
+
+export const POST = withApiErrors('POST /api/trailer-history', handlePOST);

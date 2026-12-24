@@ -1,5 +1,7 @@
+import { readEnv } from './env';
+
 function readUrlEnv(name: string, fallback: string): string {
-  const candidate = process.env[name]?.trim() || fallback;
+  const candidate = readEnv(name) || fallback;
 
   try {
     const url = new URL(candidate);
@@ -59,7 +61,7 @@ const SOCIAL_PREVIEW_IMAGE = {
 
 export const appConfig = {
   anilistGraphqlUrl: readUrlEnv('ANILIST_GRAPHQL_URL', 'https://graphql.anilist.co'),
-  anilistClientId: process.env.ANILIST_CLIENT_ID?.trim(),
+  anilistClientId: readEnv('ANILIST_CLIENT_ID') ?? undefined,
   mangadexApiBaseUrl: readUrlEnv('MANGADEX_API_BASE_URL', 'https://api.mangadex.org'),
   mangadexCdnOrigin: readUrlEnv('MANGADEX_CDN_ORIGIN', 'https://uploads.mangadex.org'),
   name: APP_NAME,

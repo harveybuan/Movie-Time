@@ -3,8 +3,9 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { MAX_WATCH_HISTORY_ENTRIES, upsertWatchHistoryWithProgress, type WatchEntry } from '@/lib/media/watch-history';
 import { findRecords } from '@/lib/db/records';
+import { withApiErrors } from '@/lib/api/with-api-errors';
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ entries: [] }, { status: 401 });
@@ -32,7 +33,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -55,3 +56,6 @@ export async function POST(request: Request) {
 
   return NextResponse.json({ entry: result.record, progress: result.progress });
 }
+
+export const GET = withApiErrors('GET /api/watch-history', handleGET);
+export const POST = withApiErrors('POST /api/watch-history', handlePOST);

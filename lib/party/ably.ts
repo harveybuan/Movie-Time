@@ -1,9 +1,11 @@
 import * as Ably from 'ably';
 
+import { readEnv } from '@/lib/env';
+
 import { partyRoomName } from './types';
 
 export function getAblyRest() {
-  const key = process.env.ABLY_API_KEY?.trim();
+  const key = readEnv('ABLY_API_KEY');
   return key ? new Ably.Rest({ key }) : null;
 }
 

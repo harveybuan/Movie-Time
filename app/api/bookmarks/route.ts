@@ -11,8 +11,9 @@ import {
   validateOptionalExperience,
   validateTitle,
 } from '@/lib/validation/media-identity';
+import { withApiErrors } from '@/lib/api/with-api-errors';
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ bookmarks: [] }, { status: 401 });
@@ -32,7 +33,7 @@ export async function GET(request: Request) {
   return NextResponse.json({ bookmarks }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -98,3 +99,6 @@ export async function POST(request: Request) {
 
   return NextResponse.json({ bookmark }, { status: 201 });
 }
+
+export const GET = withApiErrors('GET /api/bookmarks', handleGET);
+export const POST = withApiErrors('POST /api/bookmarks', handlePOST);

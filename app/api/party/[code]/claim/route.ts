@@ -5,12 +5,13 @@ import { rateLimit } from '@/lib/rate-limit';
 import { auth } from '@/lib/auth';
 import { getPartyMembers } from '@/lib/party/ably';
 import { getParty, updateParty } from '@/lib/party/store';
+import { withApiErrors } from '@/lib/api/with-api-errors';
 
 /**
  * Hands the host role to the longest-present member once the current host has left.
  * Ably presence is the source of truth, so a guest can't promote themselves while the host is still here.
  */
-export async function POST(_request: Request, { params }: { params: Promise<{ code: string }> }) {
+async function handlePOST(_request: Request, { params }: { params: Promise<{ code: string }> }) {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.json({ error: 'Sign in first.' }, { status: 401 });
   const limited = rateLimit('party-claim', session.user.id, 10, 60_000);
@@ -37,3 +38,5 @@ export async function POST(_request: Request, { params }: { params: Promise<{ co
   });
   return NextResponse.json({ party: updated });
 }
+
+export const POST = withApiErrors('POST /api/party/[code]/claim', handlePOST);

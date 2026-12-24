@@ -2,11 +2,12 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { deleteRecord, readRecord, saveRecord, stableRecordId } from '@/lib/db/records';
 import { personalTitleSchema, titleExperience, titleIdentitySchema } from '@/lib/media/personal-library-validation';
+import { withApiErrors } from '@/lib/api/with-api-errors';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 const respond = (data: unknown, status = 200) => NextResponse.json(data, { status, headers });
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   const session = await auth();
   if (!session?.user?.id) return respond({ error: 'Unauthorized' }, 401);
   const key = titleIdentitySchema.safeParse(Object.fromEntries(new URL(request.url).searchParams));
@@ -15,7 +16,7 @@ export async function GET(request: Request) {
   const record = await readRecord('likedTitle', stableRecordId(session.user.id, mediaId, mediaProvider, mediaType), { experience: titleExperience(mediaProvider) });
   return respond({ liked: Boolean(record) });
 }
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const session = await auth();
   if (!session?.user?.id) return respond({ error: 'Unauthorized' }, 401);
   const body = personalTitleSchema.safeParse(await request.json().catch(() => null));
@@ -26,7 +27,7 @@ export async function POST(request: Request) {
   });
   return respond({ liked: true });
 }
-export async function DELETE(request: Request) {
+async function handleDELETE(request: Request) {
   const session = await auth();
   if (!session?.user?.id) return respond({ error: 'Unauthorized' }, 401);
   const body = titleIdentitySchema.safeParse(await request.json().catch(() => null));
@@ -35,3 +36,7 @@ export async function DELETE(request: Request) {
   await deleteRecord('likedTitle', stableRecordId(session.user.id, mediaId, mediaProvider, mediaType));
   return respond({ liked: false });
 }
+
+export const GET = withApiErrors('GET /api/likes', handleGET);
+export const POST = withApiErrors('POST /api/likes', handlePOST);
+export const DELETE = withApiErrors('DELETE /api/likes', handleDELETE);

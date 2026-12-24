@@ -6,6 +6,7 @@ import { findRecords, readRecord, saveRecord, type AppRecord } from '@/lib/db/re
 import { validateCommentBody } from '@/lib/media/user-actions';
 import { rateLimit } from '@/lib/rate-limit';
 import { isMediaExperience, validateMediaIdentity, validateTitle } from '@/lib/validation/media-identity';
+import { withApiErrors } from '@/lib/api/with-api-errors';
 
 const COMMENT_LIMIT = 10;
 const COMMENT_WINDOW_MS = 60_000;
@@ -44,7 +45,7 @@ function missingMediaParams(searchParams: URLSearchParams) {
   return !searchParams.get('mediaId') || !searchParams.get('mediaType') || !searchParams.get('mediaProvider');
 }
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   const { searchParams } = new URL(request.url);
 
   if (missingMediaParams(searchParams)) {
@@ -78,7 +79,7 @@ export async function GET(request: Request) {
   });
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -123,3 +124,6 @@ export async function POST(request: Request) {
   });
   return NextResponse.json({ comment: serializeComment({ ...comment, user } as CommentWithUser, session.user.id) }, { status: 201 });
 }
+
+export const GET = withApiErrors('GET /api/comments', handleGET);
+export const POST = withApiErrors('POST /api/comments', handlePOST);

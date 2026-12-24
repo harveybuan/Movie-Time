@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server';
 
 import { auth } from '@/lib/auth';
 import { deleteWatchHistoryForUser } from '@/lib/media/watch-history';
+import { withApiErrors } from '@/lib/api/with-api-errors';
 
-export async function DELETE(request: Request) {
+async function handleDELETE(request: Request) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -28,3 +29,5 @@ export async function DELETE(request: Request) {
 
   return NextResponse.json({ deleted: true });
 }
+
+export const DELETE = withApiErrors('DELETE /api/watch-history/delete', handleDELETE);

@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { findRecords } from '@/lib/db/records';
+import { withApiErrors } from '@/lib/api/with-api-errors';
 
-export async function GET() {
+async function handleGET() {
   const session = await auth();
   const headers = { 'Cache-Control': 'private, no-store' };
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers });
@@ -29,3 +30,5 @@ export async function GET() {
     return NextResponse.json({ error: 'Your library could not be loaded. Try again.' }, { status: 503, headers });
   }
 }
+
+export const GET = withApiErrors('GET /api/my-papiflix', handleGET);

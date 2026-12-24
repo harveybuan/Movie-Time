@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server';
 
 import { auth } from '@/lib/auth';
 import { deleteRecord, findRecord, findRecords, saveRecord, stableRecordId, type AppRecord } from '@/lib/db/records';
+import { withApiErrors } from '@/lib/api/with-api-errors';
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ progress: null }, { status: 401 });
@@ -33,7 +34,7 @@ export async function GET(request: Request) {
   return NextResponse.json({ progress: allProgress });
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -84,7 +85,7 @@ export async function POST(request: Request) {
   return NextResponse.json({ progress });
 }
 
-export async function DELETE(request: Request) {
+async function handleDELETE(request: Request) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -106,3 +107,7 @@ export async function DELETE(request: Request) {
 
   return NextResponse.json({ deleted: true });
 }
+
+export const GET = withApiErrors('GET /api/watch-history/anime-progress', handleGET);
+export const POST = withApiErrors('POST /api/watch-history/anime-progress', handlePOST);
+export const DELETE = withApiErrors('DELETE /api/watch-history/anime-progress', handleDELETE);

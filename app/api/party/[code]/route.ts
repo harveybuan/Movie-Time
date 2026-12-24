@@ -5,6 +5,7 @@ import { rateLimit } from '@/lib/rate-limit';
 import { auth } from '@/lib/auth';
 import { getParty, updateParty } from '@/lib/party/store';
 import type { WatchParty } from '@/lib/party/types';
+import { withApiErrors } from '@/lib/api/with-api-errors';
 
 type Params = { params: Promise<{ code: string }> };
 
@@ -16,13 +17,13 @@ function shortText(value: unknown, max: number) {
   return typeof value === 'string' ? value.slice(0, max) : value === null ? null : undefined;
 }
 
-export async function GET(_request: Request, { params }: Params) {
+async function handleGET(_request: Request, { params }: Params) {
   const party = await getParty((await params).code.toUpperCase());
   if (!party) return NextResponse.json({ error: 'Party not found.' }, { status: 404 });
   return NextResponse.json({ party });
 }
 
-export async function PATCH(request: Request, { params }: Params) {
+async function handlePATCH(request: Request, { params }: Params) {
   const session = await auth();
   const party = await getParty((await params).code.toUpperCase());
   if (!party) return NextResponse.json({ error: 'Party not found.' }, { status: 404 });
@@ -48,3 +49,6 @@ export async function PATCH(request: Request, { params }: Params) {
   const updated = await updateParty(party, changes);
   return NextResponse.json({ party: updated });
 }
+
+export const GET = withApiErrors('GET /api/party/[code]', handleGET);
+export const PATCH = withApiErrors('PATCH /api/party/[code]', handlePATCH);

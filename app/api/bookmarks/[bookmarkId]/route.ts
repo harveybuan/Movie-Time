@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { auth } from '@/lib/auth';
 import { deleteRecord, readRecord, saveRecord } from '@/lib/db/records';
+import { withApiErrors } from '@/lib/api/with-api-errors';
 
 type BookmarkDoc = Record<string, unknown> & { id: string; userId: string; status?: string };
 
@@ -9,7 +10,7 @@ interface RouteContext {
   params: Promise<{ bookmarkId: string }>;
 }
 
-export async function PATCH(request: Request, context: RouteContext) {
+async function handlePATCH(request: Request, context: RouteContext) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -37,7 +38,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   return NextResponse.json({ bookmark: updated });
 }
 
-export async function DELETE(_request: Request, context: RouteContext) {
+async function handleDELETE(_request: Request, context: RouteContext) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -53,3 +54,6 @@ export async function DELETE(_request: Request, context: RouteContext) {
   await deleteRecord('bookmark', bookmarkId);
   return NextResponse.json({ success: true });
 }
+
+export const PATCH = withApiErrors('PATCH /api/bookmarks/[bookmarkId]', handlePATCH);
+export const DELETE = withApiErrors('DELETE /api/bookmarks/[bookmarkId]', handleDELETE);

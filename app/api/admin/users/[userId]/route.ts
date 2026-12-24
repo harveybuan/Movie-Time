@@ -3,10 +3,11 @@ import { NextResponse } from 'next/server';
 import { querySessions } from '@/lib/analytics/store';
 import { forbidden, getAdminSession } from '@/lib/auth/require-admin';
 import { findRecords } from '@/lib/db/records';
+import { withApiErrors } from '@/lib/api/with-api-errors';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(_request: Request, { params }: { params: Promise<{ userId: string }> }) {
+async function handleGET(_request: Request, { params }: { params: Promise<{ userId: string }> }) {
   if (!(await getAdminSession())) return forbidden();
   const { userId } = await params;
 
@@ -18,3 +19,5 @@ export async function GET(_request: Request, { params }: { params: Promise<{ use
 
   return NextResponse.json({ bookmarks, history, sessions });
 }
+
+export const GET = withApiErrors('GET /api/admin/users/[userId]', handleGET);

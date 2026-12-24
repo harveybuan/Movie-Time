@@ -3,11 +3,18 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
 
+// Dependency-free helpers every route may import; loaded for real rather than stubbed.
+const SHARED_MODULES = {
+  '@/lib/env': () => load('lib/env.ts', {}),
+  '@/lib/api/with-api-errors': () => load('lib/api/with-api-errors.ts', { 'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) } } }),
+};
+
 function load(path, stubs) {
   const source = readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
   const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
   const runtimeModule = { exports: {} };
   new Function('require', 'exports', 'module', output)((name) => {
+    if (name in SHARED_MODULES && !(name in stubs)) return SHARED_MODULES[name]();
     if (!(name in stubs)) throw new Error(`Unexpected import: ${name}`);
     return stubs[name];
   }, runtimeModule.exports, runtimeModule);

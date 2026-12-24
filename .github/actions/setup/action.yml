@@ -1,0 +1,16 @@
+name: Set up project
+description: Install pnpm, Node.js and the locked dependencies.
+
+runs:
+  using: composite
+  steps:
+    # Matches the pnpm major recorded in node_modules/.modules.yaml (pnpm@12.8.1).
+    - uses: pnpm/action-setup@v4
+      with:
+        version: 12
+    - uses: actions/setup-node@v7.0.0
+      with:
+        node-version: 22
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+      shell: bash

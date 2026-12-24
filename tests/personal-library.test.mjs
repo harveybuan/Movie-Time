@@ -13,6 +13,8 @@ function load(relativePath, imports = {}) {
   new Function('exports', 'require', 'module', compiled)(runtimeModule.exports, (name) => {
     if (name in imports) return imports[name];
     if (name === 'zod') return nativeRequire(name);
+    if (name === '@/lib/env') return load('lib/env.ts');
+    if (name === '@/lib/api/with-api-errors') return load('lib/api/with-api-errors.ts', { 'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) } } });
     throw new Error(`Unexpected import ${name}`);
   }, runtimeModule);
   return runtimeModule.exports;

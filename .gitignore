@@ -53,3 +53,9 @@ docs/
 .vscode/
 .pnpm-store/v10/
 .vercel
+
+# Reports written by the maintenance scripts and workflows
+/health-report.*
+/lighthouse-report.md
+/autofix-*
+/reports/

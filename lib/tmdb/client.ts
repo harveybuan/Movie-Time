@@ -1,5 +1,8 @@
 import 'server-only';
 
+import { fetchWithTimeout } from '@/lib/fetch-timeout';
+
+import { readTmdbCredentials, type TmdbCredentials } from './credentials';
 import { isAnimeTitle } from './anime-filter';
 import {
   isTvEntry,
@@ -159,11 +162,6 @@ export type TmdbMediaDetailsResult =
       ok: true;
     }
   | TmdbLookupFailure;
-
-interface TmdbCredentials {
-  apiKey?: string;
-  bearerToken?: string;
-}
 
 interface MetadataRequestTarget {
   baseUrl: string;
@@ -357,20 +355,6 @@ const TMDB_BROWSE_SECTIONS: TmdbBrowseSectionDefinition[] = [
   },
 ];
 
-function readTmdbCredentials(): TmdbCredentials | null {
-  const bearerToken = process.env.TMDB_API_TOKEN?.trim();
-  const apiKey = process.env.TMDB_API_KEY?.trim();
-
-  if (!bearerToken && !apiKey) {
-    return null;
-  }
-
-  return {
-    apiKey,
-    bearerToken,
-  };
-}
-
 export function isTmdbReadAccessConfigured(): boolean {
   return Boolean(readTmdbCredentials());
 }
@@ -511,7 +495,7 @@ async function requestTmdb(pathname: string): Promise<Response | TmdbLookupFailu
     const requestUrl = buildMetadataRequestUrl(pathname, target);
 
     try {
-      const response = await fetch(requestUrl, {
+      const response = await fetchWithTimeout(requestUrl, {
         headers: buildMetadataRequestHeaders(target),
         next: {
           revalidate: 86400,
@@ -567,7 +551,7 @@ export async function requestOfficialTmdb<T>(
   });
 
   try {
-    const response = await fetch(requestUrl, {
+    const response = await fetchWithTimeout(requestUrl, {
       headers: buildTmdbRequestHeaders(credentials),
       next: {
         revalidate: 3600,
