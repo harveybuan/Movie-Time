@@ -64,6 +64,12 @@ export async function fetchTmdbOffers(title: TitleRef): Promise<OffersByCountry 
   return isTmdbFailure(response) || !response.results ? null : mapTmdbOffers(response.results);
 }
 
+/** Whether TMDB has provider data for the country at all; null when TMDB could not answer. */
+export async function isCountryCovered(country: string): Promise<boolean | null> {
+  const response = await requestOfficialTmdb<{ results?: Array<{ iso_3166_1: string }> }>('/watch/providers/regions');
+  return isTmdbFailure(response) || !response.results ? null : response.results.some((region) => region.iso_3166_1 === country);
+}
+
 interface AnilistLink {
   isDisabled?: boolean | null;
   site?: string | null;

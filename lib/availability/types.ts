@@ -15,7 +15,8 @@ export interface AvailabilityResponse {
   titles: Record<string, WatchOffer[]>;
 }
 
-export const MAX_TITLES_PER_REQUEST = 80;
+/** The API can check this many new titles in one request, so every title a page asks for gets an answer. */
+export const MAX_TITLES_PER_REQUEST = 40;
 
 type TitleIdentity = Pick<LibraryMediaEntry, 'id' | 'provider' | 'type'>;
 

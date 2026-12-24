@@ -9,6 +9,8 @@ const RECORD_TYPE = 'titleAvailability';
 const HOUR_MS = 60 * 60 * 1000;
 /** Services add and drop titles daily. */
 export const REFRESH_AFTER_MS = 24 * HOUR_MS;
+/** The job covers the main catalogue. Titles found only by searching are checked again when someone sees them. */
+const EXPIRES_AFTER_MS = 3 * REFRESH_AFTER_MS;
 const MEMORY_MS = 10 * 60 * 1000;
 const MAX_IN_MEMORY = 3_000;
 const DB_CONCURRENCY = 40;
@@ -86,11 +88,11 @@ async function check(titles: TitleRef[], deadline: number): Promise<Map<string, 
   return checked;
 }
 
-/** Saved results, plus a live check for at most `liveLimit` titles nobody has checked yet. */
-export async function getAvailability(titles: TitleRef[], { liveLimit, timeoutMs }: { liveLimit: number; timeoutMs: number }) {
+/** Saved results, with a live check for titles that have none or an expired one. If that fails, the old result stands. */
+export async function getAvailability(titles: TitleRef[], timeoutMs: number) {
   const known = await readChecked(titles);
-  const missing = titles.filter((title) => !known.has(title.key)).slice(0, liveLimit);
-  const fresh = missing.length ? await check(missing, Date.now() + timeoutMs) : new Map<string, Checked>();
+  const due = titles.filter((title) => Date.now() - (known.get(title.key)?.checkedAt ?? 0) >= EXPIRES_AFTER_MS);
+  const fresh = due.length ? await check(due, Date.now() + timeoutMs) : new Map<string, Checked>();
   return new Map([...known, ...fresh]);
 }
 

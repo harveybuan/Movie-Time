@@ -18,17 +18,11 @@ let country: string | null = null;
 let flushScheduled = false;
 const offersByKey = new Map<string, { at: number; offers: WatchOffer[] }>();
 const queued = new Set<string>();
-/** Requested on this page already; a failed or unanswered title is not retried until the next visit. */
+/** Titles with a request on its way. */
 const requested = new Set<string>();
 const listeners = new Set<() => void>();
 
-/** TMDB has no provider data for some countries. If nothing at all is on offer there, hiding titles would empty the site. */
-const COUNTRY_SAMPLE = 40;
-let countryCovered = true;
-
 function notify() {
-  const tmdb = [...offersByKey].filter(([key]) => key.startsWith('tmdb:'));
-  countryCovered = tmdb.length < COUNTRY_SAMPLE || tmdb.some(([, value]) => value.offers.length > 0);
   version += 1;
   listeners.forEach((listener) => listener());
 }
@@ -67,6 +61,9 @@ async function request(keys: string[]) {
     notify();
   } catch {
     // Unchecked titles stay visible.
+  } finally {
+    // A title without an answer is asked for again when it is next shown, such as when its details open.
+    keys.forEach((key) => requested.delete(key));
   }
 }
 
@@ -124,7 +121,7 @@ export function useOfficialTitles<T extends Identity>(entries: T[], enabled = tr
     if (!enabled || current === 0) return entries;
     return entries.filter((entry) => {
       const key = availabilityKey(entry);
-      return !key || (key.startsWith('tmdb:') && !countryCovered) || offersByKey.get(key)?.offers.length !== 0;
+      return !key || offersByKey.get(key)?.offers.length !== 0;
     });
   }, [current, enabled, entries]);
 }
