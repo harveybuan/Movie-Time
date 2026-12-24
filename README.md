@@ -85,6 +85,10 @@ Couchbase turns a free cluster off after 72 hours without activity. `vercel.json
 
 `vercel.json` also runs the server functions in Singapore (`sin1`), close to the database. The job logs its connect, write, read and query times as `Database keep-awake`; if the cluster moves, choose the region where `readMs` is lowest.
 
+### Official availability
+
+`/api/cron/availability` runs every six hours and records where each catalogue title can be streamed, rented or bought: movies and shows from TMDB's watch providers (data by JustWatch, which must stay credited on screen), anime from AniList's official streaming links. `/api/availability` answers for the visitor's country and checks titles the job has not reached. Titles with no official option in that country are hidden from browsing and search, but stay in a viewer's own history and lists. A failed check never hides a title. The job needs `TMDB_API_TOKEN` or `TMDB_API_KEY`, and `CRON_SECRET`.
+
 ### Live updates
 
 Saves to watch history, My List, likes and trailers are published to a private per-account Ably channel (`ABLY_API_KEY`), so the account's other open tabs and devices update without a reload. Without the key, they refresh on focus and once a minute as before.

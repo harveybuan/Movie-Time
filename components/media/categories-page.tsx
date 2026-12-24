@@ -345,7 +345,6 @@ export function CategoryDetailPage({
         onClose={closeDetails}
         onSelectEntry={(entry) => setSelectedEntry(entry)}
         onSignInRequired={() => {}}
-        preferredAnimeLanguage="sub"
         recentlyWatched={[]}
       />
     </main>

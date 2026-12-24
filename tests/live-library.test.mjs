@@ -46,8 +46,7 @@ function cronRoute({ failing = false, indexError = false } = {}) {
   };
   const route = load('app/api/cron/database/route.ts', {
     'next/server': nextServer,
-    'node:crypto': nodeCrypto,
-    '@/lib/env': env,
+    '@/lib/cron-auth': load('lib/cron-auth.ts', { 'node:crypto': nodeCrypto, '@/lib/env': env }),
     '@/lib/api/with-api-errors': withApiErrors,
     '@/lib/db/couchbase': { getCouchbase: async () => connection },
     '@/lib/db/couchbase-indexes.mjs': { ensureIndexes: async () => { if (indexError) throw new Error('denied'); return { online: 1 }; } },
