@@ -8,9 +8,11 @@ import { availabilityKey, MAX_TITLES_PER_REQUEST, type AvailabilityResponse, typ
 
 type Identity = Pick<LibraryMediaEntry, 'id' | 'provider' | 'type'>;
 
-const STORAGE_KEY = 'papiflix:availability:v1';
+const STORAGE_KEY = 'papiflix:availability:v2';
 const FRESH_MS = 60 * 60 * 1000;
 const MAX_STORED = 600;
+/** How long a title without an answer waits before it may be asked for again, however often the page renders. */
+const RETRY_AFTER_MS = 30_000;
 
 let loaded = false;
 let version = 0;
@@ -18,8 +20,7 @@ let country: string | null = null;
 let flushScheduled = false;
 const offersByKey = new Map<string, { at: number; offers: WatchOffer[] }>();
 const queued = new Set<string>();
-/** Titles with a request on its way. */
-const requested = new Set<string>();
+const requestedAt = new Map<string, number>();
 const listeners = new Set<() => void>();
 
 function notify() {
@@ -57,20 +58,18 @@ async function request(keys: string[]) {
     const data = await response.json() as AvailabilityResponse;
     country = data.country;
     for (const [key, offers] of Object.entries(data.titles)) offersByKey.set(key, { at: Date.now(), offers });
+    if (!Object.keys(data.titles).length) return;
     save();
     notify();
   } catch {
     // Unchecked titles stay visible.
-  } finally {
-    // A title without an answer is asked for again when it is next shown, such as when its details open.
-    keys.forEach((key) => requested.delete(key));
   }
 }
 
 /** Every row and card on the page asks at once, so requests are combined. */
 function enqueue(keys: string[]) {
   for (const key of keys) {
-    if (!offersByKey.has(key) && !requested.has(key)) queued.add(key);
+    if (!offersByKey.has(key) && Date.now() - (requestedAt.get(key) ?? 0) >= RETRY_AFTER_MS) queued.add(key);
   }
   if (!queued.size || flushScheduled) return;
   flushScheduled = true;
@@ -78,7 +77,7 @@ function enqueue(keys: string[]) {
     flushScheduled = false;
     const all = [...queued];
     queued.clear();
-    all.forEach((key) => requested.add(key));
+    all.forEach((key) => requestedAt.set(key, Date.now()));
     for (let index = 0; index < all.length; index += MAX_TITLES_PER_REQUEST) void request(all.slice(index, index + MAX_TITLES_PER_REQUEST));
   }, 0);
 }

@@ -161,3 +161,23 @@ test('the availability API rejects malformed and oversized requests', async () =
   const many = Array.from({ length: types.MAX_TITLES_PER_REQUEST + 1 }, (_, index) => `tmdb:movie:${index + 1}`).join(',');
   assert.equal((await api.GET(ask(many))).status, 400);
 });
+
+test('titles without an answer are not requested in a loop, but can be asked for again later', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const requests = [];
+  const previous = { fetch: globalThis.fetch, window: globalThis.window };
+  t.after(() => Object.assign(globalThis, previous));
+  globalThis.window = { setTimeout: (run) => queueMicrotask(run) };
+  globalThis.fetch = async (url) => { requests.push(url); return Response.json({ country: null, titles: {} }); };
+  const client = load('lib/availability/use-availability.ts', {
+    './types': types,
+    react: { useEffect: (run) => { run(); }, useMemo: (run) => run(), useSyncExternalStore: (_subscribe, read) => read() },
+  });
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const render = async () => { const shown = client.useOfficialTitles([{ id: '1', provider: 'tmdb', type: 'movie' }]); await settle(); return shown; };
+  for (let index = 0; index < 5; index += 1) assert.equal((await render()).length, 1);
+  assert.equal(requests.length, 1);
+  t.mock.timers.tick(31_000);
+  await render();
+  assert.equal(requests.length, 2);
+});
