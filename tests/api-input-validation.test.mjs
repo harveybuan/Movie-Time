@@ -140,6 +140,7 @@ function bookmarksRoute() {
       saveRecord: async (type, id, document) => { saved.push({ type, id, document }); return { ...document, id }; },
       stableRecordId: (...parts) => parts.join(':'),
     },
+    '@/lib/realtime/publish': { publishLibraryEvent: () => {} },
     '@/lib/media/user-actions': userActions,
     '@/lib/validation/media-identity': guard,
   });

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { useBookmarks, type BookmarkRecord } from '@/lib/hooks/use-bookmarks';
+import { useLibraryEvents } from '@/lib/realtime/use-library-events';
 import { recordToEntry } from '@/lib/media/personal-library';
 import { BOOKMARK_STATUSES, BOOKMARK_STATUS_LABELS, getAuthPromptCopy, type AuthPromptReason } from '@/lib/media/user-actions';
 import { papiflixExperience, papianimeExperience, papimangaExperience } from '@/lib/media/experience';
@@ -17,6 +18,7 @@ import { MediaDetailsModal } from './media-details-modal';
 type Filter = 'all' | 'movie' | 'tv' | 'anime';
 export function BookmarksPageClient({ initialBookmarks, initialUserId }: { initialBookmarks: BookmarkRecord[]; initialUserId: string }) {
   const { bookmarks, loading, error, removeBookmark, updateStatus, refetch } = useBookmarks(undefined, initialBookmarks, { initialUserId });
+  useLibraryEvents();
   const [filter, setFilter] = useState<Filter>('all');
   const [pending, setPending] = useState<string | null>(null);
   const [selected, setSelected] = useState<LibraryMediaEntry | null>(null);

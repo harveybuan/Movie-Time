@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth';
 import { saveRecord, stableRecordId } from '@/lib/db/records';
 import { titleExperience, trailerHistorySchema } from '@/lib/media/personal-library-validation';
 import { withApiErrors } from '@/lib/api/with-api-errors';
+import { publishLibraryEvent } from '@/lib/realtime/publish';
 
 async function handlePOST(request: Request) {
   const session = await auth();
@@ -16,6 +17,7 @@ async function handlePOST(request: Request) {
       thumbnailUrl: `https://i.ytimg.com/vi/${trailer.youtubeId}/hqdefault.jpg` },
     userId: session.user.id, experience: titleExperience(mediaProvider), updatedAt: new Date().toISOString(),
   });
+  publishLibraryEvent(session.user.id, { kind: 'library' });
   return NextResponse.json({ trailer: record }, { status: 201, headers });
 }
 

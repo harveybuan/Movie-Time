@@ -4,6 +4,10 @@ import { auth } from '@/lib/auth';
 import { MAX_WATCH_HISTORY_ENTRIES, upsertWatchHistoryWithProgress, type WatchEntry } from '@/lib/media/watch-history';
 import { findRecords } from '@/lib/db/records';
 import { withApiErrors } from '@/lib/api/with-api-errors';
+import { publishLibraryEvent } from '@/lib/realtime/publish';
+
+/** All the client needs to mark finished episodes; covered by idx_*_watched_episodes. */
+const WATCHED_EPISODE_FIELDS = ['mediaProvider', 'mediaType', 'mediaId', 'season', 'episode', 'completed'];
 
 async function handleGET(request: Request) {
   const session = await auth();
@@ -24,7 +28,7 @@ async function handleGET(request: Request) {
     const [entries, progress] = await Promise.all([
       findRecords('watchHistory', filters, { orderBy: 'watchedAt', limit: MAX_WATCH_HISTORY_ENTRIES }),
       searchParams.get('includeProgress') === '1'
-        ? findRecords('watchProgress', filters, { orderBy: 'updatedAt' })
+        ? findRecords('watchProgress', { ...filters, completed: true }, { fields: WATCHED_EPISODE_FIELDS })
         : Promise.resolve(undefined),
     ]);
     return NextResponse.json({ entries, ...(progress ? { progress } : {}) }, { headers: { 'Cache-Control': 'private, no-store' } });
@@ -54,6 +58,7 @@ async function handlePOST(request: Request) {
   const result = await upsertWatchHistoryWithProgress(session.user.id, entry, experience);
   if (!result) return NextResponse.json({ skipped: 'deleted' });
 
+  publishLibraryEvent(session.user.id, { kind: 'watched', experience, entry: result.record });
   return NextResponse.json({ entry: result.record, progress: result.progress });
 }
 

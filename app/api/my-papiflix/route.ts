@@ -14,7 +14,7 @@ async function handleGET() {
       const [bookmarks, history, progress, likes, trailers] = await Promise.all([
         findRecords('bookmark', filters, { orderBy: 'updatedAt' }),
         findRecords('watchHistory', filters, { orderBy: 'watchedAt', limit: 100 }),
-        findRecords('watchProgress', filters, { orderBy: 'watchedAt' }),
+        findRecords('watchProgress', { ...filters, completed: true }, { orderBy: 'watchedAt' }),
         findRecords('likedTitle', filters, { orderBy: 'updatedAt' }),
         findRecords('trailerHistory', filters, { orderBy: 'updatedAt', limit: 100 }),
       ]);

@@ -77,7 +77,15 @@ The workflows take effect once they are on `main`. To run the probe by hand, use
 
 The web app uses Couchbase Capella for user accounts, OAuth accounts, bookmarks, comments, and watch progress. Configure `COUCHBASE_CONNECTION_STRING`, `COUCHBASE_USERNAME`, `COUCHBASE_PASSWORD`, `COUCHBASE_BUCKET`, and `COUCHBASE_SCOPE` in the server environment. The `identity` collection holds shared users, OAuth accounts, sessions, and verification tokens. The `papiflix`, `papianime`, and `mangadex` collections hold each experience's bookmarks, comments, and watch history/progress. `papimanga` records are stored in `mangadex`.
 
-To split a legacy `_default` collection, preview with `npm run db:split:couchbase`, then copy and verify with `npm run db:split:couchbase -- --apply`. The source collection remains intact. For a legacy Postgres import, keep `DATABASE_URL` available only to the migration utilities. Review the dry run with `npm run db:migrate:couchbase`, then copy records with `npm run db:migrate:couchbase -- --apply` and compare source and destination using `npm run db:verify:couchbase`. Set `COUCHBASE_MIGRATION_AUDIT_LOG` to choose the operation log destination; by default, the scripts append to `couchbase-migration-audit.log` in the repository. Named collection indexes are defined in `scripts/couchbase-layout.mjs` and can be provisioned with `npm run db:indexes:couchbase`.
+To split a legacy `_default` collection, preview with `npm run db:split:couchbase`, then copy and verify with `npm run db:split:couchbase -- --apply`. The source collection remains intact. For a legacy Postgres import, keep `DATABASE_URL` available only to the migration utilities. Review the dry run with `npm run db:migrate:couchbase`, then copy records with `npm run db:migrate:couchbase -- --apply` and compare source and destination using `npm run db:verify:couchbase`. Set `COUCHBASE_MIGRATION_AUDIT_LOG` to choose the operation log destination; by default, the scripts append to `couchbase-migration-audit.log` in the repository. Query indexes are defined in `lib/db/couchbase-indexes.mjs`. The daily job below creates any that are missing; `npm run db:indexes:couchbase` does the same by hand.
+
+### Staying awake
+
+Couchbase turns a free cluster off after 72 hours without activity. `vercel.json` schedules `/api/cron/database` once a day (around 21:30 UTC, production only) to write, read and query the database, then create missing indexes. It needs `CRON_SECRET` in the production environment, which Vercel sends automatically. The job cannot wake a cluster that is already off; turn it on in Capella. Hosts other than Vercel need their own scheduler.
+
+### Live updates
+
+Saves to watch history, My List, likes and trailers are published to a private per-account Ably channel (`ABLY_API_KEY`), so the account's other open tabs and devices update without a reload. Without the key, they refresh on focus and once a minute as before.
 
 ## Google sign-in
 
