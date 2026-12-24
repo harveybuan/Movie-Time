@@ -83,6 +83,8 @@ To split a legacy `_default` collection, preview with `npm run db:split:couchbas
 
 Couchbase turns a free cluster off after 72 hours without activity. `vercel.json` schedules `/api/cron/database` once a day (around 21:30 UTC, production only) to write, read and query the database, then create missing indexes. It needs `CRON_SECRET` in the production environment, which Vercel sends automatically. The job cannot wake a cluster that is already off; turn it on in Capella. Hosts other than Vercel need their own scheduler.
 
+`vercel.json` also runs the server functions in Singapore (`sin1`), close to the database. The job logs its connect, write, read and query times as `Database keep-awake`; if the cluster moves, choose the region where `readMs` is lowest.
+
 ### Live updates
 
 Saves to watch history, My List, likes and trailers are published to a private per-account Ably channel (`ABLY_API_KEY`), so the account's other open tabs and devices update without a reload. Without the key, they refresh on focus and once a minute as before.

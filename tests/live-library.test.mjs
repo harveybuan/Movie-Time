@@ -105,7 +105,7 @@ test('index names are unique and every media collection covers the library queri
 });
 
 test('only missing indexes are created, and unbuilt ones are built once per collection', async () => {
-  const all = Object.entries(INDEXES).flatMap(([collection, indexes]) => indexes.map(([name]) => ({ collection, name, state: 'online' })));
+  const all = Object.entries(INDEXES).flatMap(([collection, indexes]) => indexes.map(([name]) => ({ keyspace_id: collection, name, state: 'online' })));
   const missing = all.find((row) => row.name === 'idx_papiflix_library_watched');
   const deferred = all.find((row) => row.name === 'idx_papiflix_library_updated');
   deferred.state = 'deferred';
