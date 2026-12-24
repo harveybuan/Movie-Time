@@ -10,7 +10,6 @@ import { useDialogFocus } from '@/lib/hooks/use-dialog-focus';
 import type { RecentlyWatchedEntry } from '@/lib/hooks/use-recently-watched';
 import type { MediaExperienceConfig } from '@/lib/media/experience';
 import { buildWatchHref, buildWatchSlug } from '@/lib/media/routes';
-import { rememberPlaybackReturn } from '@/lib/media/playback-return';
 import {
   getMediaKindLabel,
   isMangaProvider,
@@ -19,13 +18,13 @@ import {
   type MediaCastMember,
   type MediaDetailsPayload,
   type MediaTrailer,
-  type PlaybackLanguage,
 } from '@/lib/media/types';
 import type { AuthPromptReason } from '@/lib/media/user-actions';
 import { BookmarkButton } from './bookmark-button';
 import { LikeButton } from './like-button';
 import { TrailerPlayer } from './trailer-player';
 import { MediaComments } from './media-comments';
+import { OfficialWatchButton, WatchOptions } from './official-watch';
 
 interface MediaDetailsModalProps {
   entry: LibraryMediaEntry | null;
@@ -33,7 +32,6 @@ interface MediaDetailsModalProps {
   onClose: () => void;
   onSelectEntry: (entry: LibraryMediaEntry) => void;
   onSignInRequired?: (reason: AuthPromptReason) => void;
-  preferredAnimeLanguage?: PlaybackLanguage;
   recentlyWatched?: RecentlyWatchedEntry[];
 }
 
@@ -449,12 +447,10 @@ function RecommendationCarousel({
 function AnimeSeriesPlaylist({
   entries,
   currentId,
-  experienceId,
   onSelectEntry,
 }: {
   entries: AnimePlaylistItem[];
   currentId: string;
-  experienceId: MediaExperienceConfig['id'];
   onSelectEntry: (entry: LibraryMediaEntry) => void;
 }) {
   const rowRef = useRef<HTMLDivElement>(null);
@@ -560,11 +556,8 @@ function AnimeSeriesPlaylist({
                   {entry.year ? <p className="mt-1 text-[11px] text-zinc-400">{entry.year}</p> : null}
                 </div>
               </button>
-              <Link href={buildWatchHref(entry, { basePath: '/anime/watch' })}
-                onClick={() => rememberPlaybackReturn(entry, experienceId)}
-                className="mx-3 mb-3 flex items-center justify-center gap-1 rounded-md bg-white px-2 py-1.5 text-xs font-bold text-black hover:bg-zinc-200 focus-visible:outline-2 focus-visible:outline-white">
-                <Play className="h-3 w-3 fill-current" /> Play
-              </Link>
+              <OfficialWatchButton entry={entry} onDetails={onSelectEntry}
+                className="mx-3 mb-3 flex w-[calc(100%-1.5rem)] items-center justify-center gap-1 rounded-md bg-white px-2 py-1.5 text-xs font-bold text-black hover:bg-zinc-200 focus-visible:outline-2 focus-visible:outline-white" />
             </div>
           );
         })}
@@ -586,7 +579,6 @@ export function MediaDetailsModal({
   onClose,
   onSelectEntry,
   onSignInRequired,
-  preferredAnimeLanguage,
   recentlyWatched,
 }: MediaDetailsModalProps) {
   const [details, setDetails] = useState<MediaDetailsPayload | null>(null);
@@ -719,33 +711,17 @@ export function MediaDetailsModal({
   const trailers = activeDetails?.trailers ?? [];
   const backdropUrl = displayEntry?.backdropUrl ?? entry?.backdropUrl;
   const posterUrl = displayEntry?.posterUrl ?? entry?.posterUrl;
-  const recentEntry = findResumeEntry(displayEntry ?? entry, recentlyWatched) as (ResumeMediaEntry & { progressPercent?: number }) | null;
-  const completedMovie = displayEntry?.type === 'movie' && (recentEntry?.progressPercent ?? 0) >= 95;
-  const resumeEntry = completedMovie ? null : recentEntry;
+  const resumeEntry = findResumeEntry(displayEntry ?? entry, recentlyWatched);
   const isManga = displayEntry ? isMangaProvider(displayEntry.provider) : false;
-  const playHref = displayEntry
+  const playHref = displayEntry && isManga
     ? buildWatchHref(displayEntry, {
         basePath: experience.watchBasePath,
-        episode: resumeEntry?.provider === 'mangadex' ? resumeEntry.episode : resumeEntry?.type === 'tv' ? resumeEntry.episode : undefined,
-    language: resumeEntry?.defaultLanguage ?? preferredAnimeLanguage,
-        progress: completedMovie ? 0 : resumeEntry?.progressSeconds,
-        season: resumeEntry?.provider === 'mangadex' ? resumeEntry.season : resumeEntry?.type === 'tv' ? resumeEntry.season : undefined,
+        episode: resumeEntry?.episode,
+        language: resumeEntry?.defaultLanguage,
+        season: resumeEntry?.season,
       })
     : '#';
-  const playLabel =
-    isManga
-      ? resumeEntry?.episode
-        ? `Continue Ch. ${resumeEntry.episode}`
-        : resumeEntry
-          ? 'Continue Reading'
-          : 'Read'
-      : resumeEntry?.type === 'tv' && resumeEntry.episode
-        ? resumeEntry.season
-          ? `Continue S${resumeEntry.season} E${resumeEntry.episode}`
-          : `Continue E${resumeEntry.episode}`
-      : resumeEntry?.progressSeconds
-        ? 'Continue'
-        : 'Play';
+  const playLabel = resumeEntry?.episode ? `Continue Ch. ${resumeEntry.episode}` : resumeEntry ? 'Continue Reading' : 'Read';
 
   return (
     <AnimatePresence>
@@ -809,14 +785,18 @@ export function MediaDetailsModal({
                     </p>
                   ) : null}
                   <div className="mt-6 flex flex-wrap gap-3">
-                    <Link
-                      href={playHref}
-                      onClick={() => { if (!isManga) rememberPlaybackReturn(displayEntry, experience.id); }}
-                      className="inline-flex items-center gap-2 rounded-md bg-white px-5 py-2.5 text-sm font-bold text-black transition-colors hover:bg-zinc-200"
-                    >
-                      {isManga ? <BookOpen className="h-4 w-4" /> : <Play className="h-4 w-4 fill-current" />}
-                      {playLabel}
-                    </Link>
+                    {isManga ? (
+                      <Link href={playHref} className="inline-flex items-center gap-2 rounded-md bg-white px-5 py-2.5 text-sm font-bold text-black transition-colors hover:bg-zinc-200">
+                        <BookOpen className="h-4 w-4" />
+                        {playLabel}
+                      </Link>
+                    ) : (
+                      <OfficialWatchButton
+                        entry={displayEntry}
+                        onDetails={() => dialogRef.current?.querySelector('#where-to-watch')?.scrollIntoView({ behavior: 'smooth' })}
+                        className="inline-flex max-w-full items-center gap-2 rounded-md bg-white px-5 py-2.5 text-sm font-bold text-black transition-colors hover:bg-zinc-200"
+                      />
+                    )}
                     {displayEntry ? (
                       <div className="inline-flex items-start gap-3">
                         <BookmarkButton
@@ -840,6 +820,8 @@ export function MediaDetailsModal({
             </div>
 
             <div className="space-y-8 px-5 pb-[calc(env(safe-area-inset-bottom)+2rem)] md:px-8">
+              {!isManga ? <WatchOptions entry={displayEntry} /> : null}
+
               <section>
                 <h3 className="mb-3 text-base font-bold">Cast</h3>
                 <CastList cast={cast} isLoading={isLoading} personBasePath={experience.personBasePath} />
@@ -854,7 +836,6 @@ export function MediaDetailsModal({
                 <AnimeSeriesPlaylist
                   entries={animePlaylist}
                   currentId={displayEntry.id}
-                  experienceId={experience.id}
                   onSelectEntry={selectRecommendation}
                 />
               ) : null}

@@ -6,6 +6,11 @@
       "schedule": "30 21 * * *",
       "path": "/api/cron/database",
       "requestMethod": "GET"
+    },
+    "official-availability": {
+      "schedule": "20 */6 * * *",
+      "path": "/api/cron/availability",
+      "requestMethod": "GET"
     }
   }
 }

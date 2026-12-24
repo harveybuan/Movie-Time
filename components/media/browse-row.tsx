@@ -4,6 +4,7 @@ import Image from 'next/image';
 import { memo, useCallback, useEffect, useRef } from 'react';
 import { ChevronLeft, ChevronRight, Info, Play, X } from 'lucide-react';
 
+import { useOfficialTitles } from '@/lib/availability/use-availability';
 import { isAnimeProvider, isMangaProvider, type LibraryMediaEntry } from '@/lib/media/types';
 
 const MAX_LOOPABLE_ENTRIES = 8;
@@ -12,6 +13,8 @@ interface BrowseRowProps {
   anchorId?: string;
   cinematic?: boolean;
   entries: LibraryMediaEntry[];
+  /** Keep titles without an official option, e.g. in the viewer's own history. */
+  keepUnavailable?: boolean;
   loop?: boolean;
   onEntryRemove?: (entry: LibraryMediaEntry) => void;
   onEntrySelect: (entry: LibraryMediaEntry) => void;
@@ -261,13 +264,15 @@ function PosterCard({
 export const BrowseRow = memo(function BrowseRow({
   cinematic = false,
   anchorId,
-  entries,
+  entries: allEntries,
+  keepUnavailable = false,
   loop = true,
   onEntryRemove,
   onEntrySelect,
   prioritizeLeadPoster = false,
   title,
 }: BrowseRowProps) {
+  const entries = useOfficialTitles(allEntries, !keepUnavailable);
   const rowRef = useRef<HTMLDivElement>(null);
   // Flag to prevent the scroll handler from re-triggering during a silent jump
   const isJumping = useRef(false);

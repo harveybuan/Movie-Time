@@ -1,22 +1,14 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 
 import { withApiErrors } from '@/lib/api/with-api-errors';
+import { isScheduledRequest } from '@/lib/cron-auth';
 import { getCouchbase } from '@/lib/db/couchbase';
 import { ensureIndexes } from '@/lib/db/couchbase-indexes.mjs';
-import { readEnv } from '@/lib/env';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 const HEARTBEAT_KEY = 'system::heartbeat';
-
-function isAuthorized(request: Request): boolean {
-  const secret = readEnv('CRON_SECRET');
-  if (!secret) return false;
-  const digest = (value: string) => createHash('sha256').update(value).digest();
-  return timingSafeEqual(digest(request.headers.get('authorization') ?? ''), digest(`Bearer ${secret}`));
-}
 
 async function timed(operation: () => Promise<unknown>): Promise<number> {
   const startedAt = performance.now();
@@ -30,7 +22,7 @@ async function timed(operation: () => Promise<unknown>): Promise<number> {
  */
 async function handleGET(request: Request) {
   const headers = { 'Cache-Control': 'no-store' };
-  if (!isAuthorized(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers });
+  if (!isScheduledRequest(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers });
 
   const connectMs = await timed(getCouchbase);
   const { bucket, cluster, scope } = await getCouchbase();

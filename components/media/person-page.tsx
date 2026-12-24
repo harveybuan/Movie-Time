@@ -150,7 +150,6 @@ export function PersonPage({ experience, person }: { experience: MediaExperience
         experience={experience}
         onClose={() => setSelectedEntry(null)}
         onSelectEntry={setSelectedEntry}
-        preferredAnimeLanguage="sub"
         recentlyWatched={[]}
       />
     </main>
