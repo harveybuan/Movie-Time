@@ -77,24 +77,32 @@ test('anime offers keep only working official streaming links', () => {
 
 test('a failed lookup is never recorded as unavailable', async () => {
   const { records, store } = storeWith({ anilist: async () => { throw new Error('busy'); } });
-  const result = await store.getAvailability([title('tmdb:movie:1'), title('anilist:tv:2')], { liveLimit: 10, timeoutMs: 1_000 });
+  const result = await store.getAvailability([title('tmdb:movie:1'), title('anilist:tv:2')], 1_000);
   assert.equal(result.size, 0);
   assert.equal(records.size, 0);
 });
 
-test('saved results need no lookup, and unknown titles are checked within the limit', async () => {
+test('recent results need no lookup, while new and expired ones are checked', async () => {
   const requests = [];
   const { records, store } = storeWith({ tmdb: async (path) => { requests.push(path); return providers(['Netflix']); } });
   records.set('tmdb:movie:1', { checkedAt: new Date().toISOString(), offers: {} });
-  const result = await store.getAvailability(['1', '2', '3'].map((id) => title(`tmdb:movie:${id}`)), { liveLimit: 1, timeoutMs: 1_000 });
-  assert.deepEqual(requests, ['/movie/2/watch/providers']);
-  assert.deepEqual([...result.keys()].sort(), ['tmdb:movie:1', 'tmdb:movie:2']);
+  records.set('tmdb:movie:3', { checkedAt: new Date(Date.now() - 4 * store.REFRESH_AFTER_MS).toISOString(), offers: {} });
+  const result = await store.getAvailability(['1', '2', '3'].map((id) => title(`tmdb:movie:${id}`)), 1_000);
+  assert.deepEqual(requests, ['/movie/2/watch/providers', '/movie/3/watch/providers']);
+  assert.equal(result.get('tmdb:movie:3').offers.PH[0].name, 'Netflix');
   assert.equal(records.get('tmdb:movie:2').mediaProvider, 'tmdb');
+});
+
+test('an expired result stands when it cannot be checked again', async () => {
+  const { records, store } = storeWith();
+  records.set('tmdb:movie:3', { checkedAt: '2026-01-01T00:00:00Z', offers: { PH: [{ kind: 'stream', name: 'Netflix' }] } });
+  const result = await store.getAvailability([title('tmdb:movie:3')], 1_000);
+  assert.equal(result.get('tmdb:movie:3').offers.PH[0].name, 'Netflix');
 });
 
 test('titles are still checked while the database is offline', async () => {
   const { store } = storeWith({ records: Object.assign(new Map(), { offline: true }), tmdb: async () => providers(['Netflix']) });
-  const result = await store.getAvailability([title('tmdb:movie:1')], { liveLimit: 5, timeoutMs: 1_000 });
+  const result = await store.getAvailability([title('tmdb:movie:1')], 1_000);
   assert.equal(result.get('tmdb:movie:1').offers.PH[0].name, 'Netflix');
 });
 
@@ -113,10 +121,11 @@ test('the background check skips recent results and asks AniList in batches', as
   assert.equal(records.get('tmdb:movie:2').offers.PH[0].name, 'Netflix');
 });
 
-function route(availability) {
+function route(availability, covered = true) {
   return load('app/api/availability/route.ts', {
     'next/server': nextServer,
     '@/lib/api/with-api-errors': withApiErrors,
+    '@/lib/availability/sources': { isCountryCovered: async () => covered },
     '@/lib/availability/store': { getAvailability: async () => availability },
     '@/lib/availability/types': types,
     '@/lib/rate-limit': { clientIp: () => 'fixture', rateLimit: () => null },
@@ -137,10 +146,38 @@ test('the availability API answers for the visitor’s country only', async () =
   assert.deepEqual(await (await api.GET(ask(keys))).json(), { country: null, titles: { 'anilist:tv:3': [offer] } });
 });
 
+test('nothing is reported unavailable where TMDB has no data or gave no answer', async () => {
+  for (const covered of [false, null]) {
+    const offer = { kind: 'rent', name: 'Apple TV', url: 'https://example.com/' };
+    const api = route(new Map([['tmdb:movie:1', { offers: { XX: [offer] } }], ['tmdb:movie:2', { offers: {} }]]), covered);
+    assert.deepEqual((await (await api.GET(ask('tmdb:movie:1,tmdb:movie:2', 'XX'))).json()).titles, { 'tmdb:movie:1': [offer] });
+  }
+});
+
 test('the availability API rejects malformed and oversized requests', async () => {
   const api = route(new Map());
   assert.equal((await api.GET(ask(''))).status, 400);
   assert.equal((await api.GET(ask('tmdb:movie:1,evil'))).status, 400);
   const many = Array.from({ length: types.MAX_TITLES_PER_REQUEST + 1 }, (_, index) => `tmdb:movie:${index + 1}`).join(',');
   assert.equal((await api.GET(ask(many))).status, 400);
+});
+
+test('titles without an answer are not requested in a loop, but can be asked for again later', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const requests = [];
+  const previous = { fetch: globalThis.fetch, window: globalThis.window };
+  t.after(() => Object.assign(globalThis, previous));
+  globalThis.window = { setTimeout: (run) => queueMicrotask(run) };
+  globalThis.fetch = async (url) => { requests.push(url); return Response.json({ country: null, titles: {} }); };
+  const client = load('lib/availability/use-availability.ts', {
+    './types': types,
+    react: { useEffect: (run) => { run(); }, useMemo: (run) => run(), useSyncExternalStore: (_subscribe, read) => read() },
+  });
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const render = async () => { const shown = client.useOfficialTitles([{ id: '1', provider: 'tmdb', type: 'movie' }]); await settle(); return shown; };
+  for (let index = 0; index < 5; index += 1) assert.equal((await render()).length, 1);
+  assert.equal(requests.length, 1);
+  t.mock.timers.tick(31_000);
+  await render();
+  assert.equal(requests.length, 2);
 });

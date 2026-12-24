@@ -8,9 +8,11 @@ import { availabilityKey, MAX_TITLES_PER_REQUEST, type AvailabilityResponse, typ
 
 type Identity = Pick<LibraryMediaEntry, 'id' | 'provider' | 'type'>;
 
-const STORAGE_KEY = 'papiflix:availability:v1';
+const STORAGE_KEY = 'papiflix:availability:v2';
 const FRESH_MS = 60 * 60 * 1000;
 const MAX_STORED = 600;
+/** How long a title without an answer waits before it may be asked for again, however often the page renders. */
+const RETRY_AFTER_MS = 30_000;
 
 let loaded = false;
 let version = 0;
@@ -18,17 +20,10 @@ let country: string | null = null;
 let flushScheduled = false;
 const offersByKey = new Map<string, { at: number; offers: WatchOffer[] }>();
 const queued = new Set<string>();
-/** Requested on this page already; a failed or unanswered title is not retried until the next visit. */
-const requested = new Set<string>();
+const requestedAt = new Map<string, number>();
 const listeners = new Set<() => void>();
 
-/** TMDB has no provider data for some countries. If nothing at all is on offer there, hiding titles would empty the site. */
-const COUNTRY_SAMPLE = 40;
-let countryCovered = true;
-
 function notify() {
-  const tmdb = [...offersByKey].filter(([key]) => key.startsWith('tmdb:'));
-  countryCovered = tmdb.length < COUNTRY_SAMPLE || tmdb.some(([, value]) => value.offers.length > 0);
   version += 1;
   listeners.forEach((listener) => listener());
 }
@@ -63,6 +58,7 @@ async function request(keys: string[]) {
     const data = await response.json() as AvailabilityResponse;
     country = data.country;
     for (const [key, offers] of Object.entries(data.titles)) offersByKey.set(key, { at: Date.now(), offers });
+    if (!Object.keys(data.titles).length) return;
     save();
     notify();
   } catch {
@@ -73,7 +69,7 @@ async function request(keys: string[]) {
 /** Every row and card on the page asks at once, so requests are combined. */
 function enqueue(keys: string[]) {
   for (const key of keys) {
-    if (!offersByKey.has(key) && !requested.has(key)) queued.add(key);
+    if (!offersByKey.has(key) && Date.now() - (requestedAt.get(key) ?? 0) >= RETRY_AFTER_MS) queued.add(key);
   }
   if (!queued.size || flushScheduled) return;
   flushScheduled = true;
@@ -81,7 +77,7 @@ function enqueue(keys: string[]) {
     flushScheduled = false;
     const all = [...queued];
     queued.clear();
-    all.forEach((key) => requested.add(key));
+    all.forEach((key) => requestedAt.set(key, Date.now()));
     for (let index = 0; index < all.length; index += MAX_TITLES_PER_REQUEST) void request(all.slice(index, index + MAX_TITLES_PER_REQUEST));
   }, 0);
 }
@@ -124,7 +120,7 @@ export function useOfficialTitles<T extends Identity>(entries: T[], enabled = tr
     if (!enabled || current === 0) return entries;
     return entries.filter((entry) => {
       const key = availabilityKey(entry);
-      return !key || (key.startsWith('tmdb:') && !countryCovered) || offersByKey.get(key)?.offers.length !== 0;
+      return !key || offersByKey.get(key)?.offers.length !== 0;
     });
   }, [current, enabled, entries]);
 }

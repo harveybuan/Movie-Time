@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server';
 
 import { withApiErrors } from '@/lib/api/with-api-errors';
+import { isCountryCovered } from '@/lib/availability/sources';
 import { getAvailability } from '@/lib/availability/store';
 import { MAX_TITLES_PER_REQUEST, parseAvailabilityKey, type AvailabilityResponse, type TitleRef } from '@/lib/availability/types';
 import { clientIp, rateLimit } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
-const LIVE_CHECKS_PER_REQUEST = 40;
 const LIVE_CHECK_TIMEOUT_MS = 6_000;
 
 async function handleGET(request: Request) {
@@ -22,14 +22,17 @@ async function handleGET(request: Request) {
 
   const header = request.headers.get('x-vercel-ip-country')?.toUpperCase();
   const country = header && /^[A-Z]{2}$/.test(header) ? header : null;
-  const availability = await getAvailability(titles as TitleRef[], { liveLimit: LIVE_CHECKS_PER_REQUEST, timeoutMs: LIVE_CHECK_TIMEOUT_MS });
+  const [availability, covered] = await Promise.all([
+    getAvailability(titles as TitleRef[], LIVE_CHECK_TIMEOUT_MS),
+    country ? isCountryCovered(country) : false,
+  ]);
 
   const body: AvailabilityResponse = { country, titles: {} };
   for (const [key, { offers }] of availability) {
-    const everywhere = offers['*'];
-    // TMDB offers mean nothing without a country, so those titles stay unchecked rather than unavailable.
-    if (!country && !everywhere && key.startsWith('tmdb:')) continue;
-    body.titles[key] = everywhere ?? (country ? offers[country] : undefined) ?? [];
+    const found = offers['*'] ?? (country ? offers[country] : undefined);
+    // "No offers" only means something in a country TMDB has data for. Elsewhere the title stays unchecked.
+    if (!found && key.startsWith('tmdb:') && !covered) continue;
+    body.titles[key] = found ?? [];
   }
   return NextResponse.json(body, { headers: { 'Cache-Control': 'private, max-age=900' } });
 }
