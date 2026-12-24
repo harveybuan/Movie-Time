@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { deleteRecord, readRecord, saveRecord } from '@/lib/db/records';
 import { withApiErrors } from '@/lib/api/with-api-errors';
+import { publishLibraryEvent } from '@/lib/realtime/publish';
 
 type BookmarkDoc = Record<string, unknown> & { id: string; userId: string; status?: string };
 
@@ -35,6 +36,7 @@ async function handlePATCH(request: Request, context: RouteContext) {
     updatedAt: new Date().toISOString(),
   });
 
+  publishLibraryEvent(session.user.id, { kind: 'library' });
   return NextResponse.json({ bookmark: updated });
 }
 
@@ -52,6 +54,7 @@ async function handleDELETE(_request: Request, context: RouteContext) {
   }
 
   await deleteRecord('bookmark', bookmarkId);
+  publishLibraryEvent(session.user.id, { kind: 'library' });
   return NextResponse.json({ success: true });
 }
 

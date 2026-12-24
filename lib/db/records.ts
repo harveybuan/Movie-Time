@@ -13,7 +13,7 @@ type RecordFilters = Record<string, Scalar>;
 const FILTER_FIELDS = new Set([
   'userId', 'experience', 'mediaId', 'mediaType', 'mediaProvider', 'season', 'episode',
   'anilistId', 'email', 'provider', 'providerAccountId', 'sessionToken', 'expires',
-  'createdAt', 'updatedAt', 'watchedAt',
+  'createdAt', 'updatedAt', 'watchedAt', 'completed',
 ]);
 const SORT_FIELDS = new Set(['createdAt', 'updatedAt', 'watchedAt', 'lastWatchedAt']);
 
@@ -24,7 +24,7 @@ function quoteIdentifier(value: string): string {
 export async function findRecords<T extends AppRecord>(
   type: string,
   filters: RecordFilters,
-  options: { orderBy?: keyof T & string; direction?: 'asc' | 'desc'; limit?: number } = {},
+  options: { orderBy?: keyof T & string; direction?: 'asc' | 'desc'; fields?: readonly string[]; limit?: number } = {},
 ): Promise<T[]> {
   const { bucket, cluster, scope } = await getCouchbase();
   const where = ['d.type = $type'];
@@ -46,9 +46,15 @@ export async function findRecords<T extends AppRecord>(
   const limit = options.limit == null ? '' : ' LIMIT $limit';
   if (options.limit != null) parameters.limit = Math.max(0, Math.floor(options.limit));
 
+  // A projection the index already holds is answered without fetching any document.
+  const projection = options.fields?.map((field) => {
+    if (!FILTER_FIELDS.has(field)) throw new Error(`Unsupported Couchbase projection field: ${field}`);
+    return `d.${quoteIdentifier(field)}`;
+  }).join(', ') ?? 'd.*';
+
   const collections = collectionsForRecord(type, filters);
   const results = await Promise.all(collections.map(async (name) => {
-    const query = `SELECT d.* FROM ${quoteIdentifier(bucket.name)}.${quoteIdentifier(scope.name)}.${quoteIdentifier(name)} AS d WHERE ${where.join(' AND ')}${order}${limit}`;
+    const query = `SELECT ${projection} FROM ${quoteIdentifier(bucket.name)}.${quoteIdentifier(scope.name)}.${quoteIdentifier(name)} AS d WHERE ${where.join(' AND ')}${order}${limit}`;
     try {
       const result = await cluster.query<T>(query, {
         adhoc: false,

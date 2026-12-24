@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth';
 import { deleteRecord, readRecord, saveRecord, stableRecordId } from '@/lib/db/records';
 import { personalTitleSchema, titleExperience, titleIdentitySchema } from '@/lib/media/personal-library-validation';
 import { withApiErrors } from '@/lib/api/with-api-errors';
+import { publishLibraryEvent } from '@/lib/realtime/publish';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 const respond = (data: unknown, status = 200) => NextResponse.json(data, { status, headers });
@@ -25,6 +26,7 @@ async function handlePOST(request: Request) {
   await saveRecord('likedTitle', stableRecordId(session.user.id, mediaId, mediaProvider, mediaType), {
     ...body.data, userId: session.user.id, experience: titleExperience(mediaProvider), updatedAt: new Date().toISOString(),
   });
+  publishLibraryEvent(session.user.id, { kind: 'library' });
   return respond({ liked: true });
 }
 async function handleDELETE(request: Request) {
@@ -34,6 +36,7 @@ async function handleDELETE(request: Request) {
   if (!body.success) return respond({ error: 'Invalid title.' }, 400);
   const { mediaId, mediaProvider, mediaType } = body.data;
   await deleteRecord('likedTitle', stableRecordId(session.user.id, mediaId, mediaProvider, mediaType));
+  publishLibraryEvent(session.user.id, { kind: 'library' });
   return respond({ liked: false });
 }
 

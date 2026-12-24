@@ -22,7 +22,9 @@ import {
   readRecentlyWatchedTombstones,
   type RecentlyWatchedTombstone,
 } from '@/lib/hooks/recently-watched-tombstones';
+import { clearLibrarySnapshot } from '@/lib/media/personal-library-cache';
 
+const HISTORY_OWNER_KEY = 'papiflix:history-owner';
 const MAX_COOKIE_LENGTH = 3800;
 const EMPTY_RECENTLY_WATCHED: RecentlyWatchedEntry[] = [];
 const EMPTY_WATCHED_EPISODES = new Set<string>();
@@ -69,10 +71,35 @@ const ALL_NAMESPACES = ['papiflix', 'papianime', 'papimanga'] as const satisfies
 // without them means they were removed on another device.
 const serverBaseline = new Map<RecentlyWatchedNamespace, number>();
 const uploadedUsers = new Set<string>();
+// When each title was last watched according to the most recent server list, so only newer local entries are uploaded.
+const serverWatchedAt = new Map<RecentlyWatchedNamespace, Map<string, number>>();
+
+// Titles removed here or on another device, so a list requested before the removal cannot bring them back.
+const removedAt = new Map<string, number>();
+
+function historyKey(entry: Pick<RecentlyWatchedEntry, 'id' | 'provider' | 'type'>) {
+  return `${entry.provider}:${entry.type}:${entry.id}`;
+}
+
+function entriesToUpload(namespace: RecentlyWatchedNamespace) {
+  const known = serverWatchedAt.get(namespace);
+  return getRecentlyWatchedSnapshot(namespace).filter((entry) => entry.watchedAt > (known?.get(historyKey(entry)) ?? 0));
+}
+
+/** History left behind by an account whose session ended must not be shown to, or uploaded into, the next one. */
+function claimLocalHistory(userId: string) {
+  try {
+    const owner = localStorage.getItem(HISTORY_OWNER_KEY);
+    if (owner && owner !== userId) clearAccountWatchHistory();
+    localStorage.setItem(HISTORY_OWNER_KEY, userId);
+  } catch {
+    // Without storage there is no earlier account's history to separate.
+  }
+}
 
 async function pushNamespaceToServer(namespace: RecentlyWatchedNamespace) {
   const startedAt = Date.now();
-  const localEntries = getRecentlyWatchedSnapshot(namespace);
+  const localEntries = entriesToUpload(namespace);
   if (localEntries.length > 0) {
     const response = await fetch('/api/watch-history/sync', {
       method: 'POST',
@@ -294,7 +321,8 @@ function parseRecentlyWatched(rawValue: string): RecentlyWatchedEntry[] {
       .map(normalizeEntry)
       .filter((entry): entry is RecentlyWatchedEntry => Boolean(entry))
       .sort((a, b) => b.watchedAt - a.watchedAt)
-      .slice(0, MAX_RECENTLY_WATCHED);
+      // Room for titles kept beyond the usual list until they are uploaded.
+      .slice(0, MAX_RECENTLY_WATCHED * 2);
   } catch {
     return [];
   }
@@ -599,6 +627,12 @@ export function trackRecentlyWatched(
 
 export function clearAccountWatchHistory() {
   if (!isBrowser()) return;
+  clearLibrarySnapshot();
+  try {
+    localStorage.removeItem(HISTORY_OWNER_KEY);
+  } catch {
+    // The history itself is cleared below.
+  }
   for (const namespace of ['papiflix', 'papianime', 'papimanga'] as const) {
     const keys = getNamespaceKeys(namespace);
     try {
@@ -615,10 +649,41 @@ export function clearAccountWatchHistory() {
     watchedEpisodesSetCache.delete(namespace);
     serverHydratedNamespace.delete(namespace);
     serverBaseline.delete(namespace);
+    serverWatchedAt.delete(namespace);
     window.dispatchEvent(new Event(keys.eventName));
     window.dispatchEvent(new Event(keys.watchedEpisodesEventName));
   }
   uploadedUsers.clear();
+}
+
+function storeRecentlyWatched(namespace: RecentlyWatchedNamespace, entries: RecentlyWatchedEntry[]) {
+  const rawValue = JSON.stringify(entries);
+  const changed = rawValue !== readRawRecentlyWatched(namespace);
+  if (!changed && rawValue === getCachedRawValue(namespace)) return;
+  const keys = getNamespaceKeys(namespace);
+  if (changed) {
+    try {
+      localStorage.setItem(keys.recentlyWatchedStorageKey, rawValue);
+    } catch {
+      // Storage may be full - keep in-memory cache consistent.
+    }
+    writeSessionCookie(namespace, entries);
+  }
+  setCachedRawValue(namespace, rawValue);
+  setCachedEntries(namespace, entries);
+  window.dispatchEvent(new Event(keys.eventName));
+}
+
+/** Applies one title watched on another device. The newest viewing wins, so a late message never moves progress back. */
+export function applyRemoteHistoryEntry(record: ServerWatchHistoryEntry, namespace: RecentlyWatchedNamespace) {
+  const entry = serverEntryToClient(record);
+  // Before the first sync finishes there may be local titles still to upload; that sync brings this entry anyway.
+  if (!entry || !isBrowser() || !serverBaseline.has(namespace)) return;
+  const serverEntries = applyTombstones([entry], readRecentlyWatchedTombstones(namespace));
+  if (!serverEntries.length) return;
+  storeRecentlyWatched(namespace, mergeRecentlyWatched({
+    localEntries: getRecentlyWatchedSnapshot(namespace), preferServer: false, serverEntries,
+  }));
 }
 
 export function getRecentlyWatchedEntry(
@@ -666,6 +731,7 @@ export function removeRecentlyWatched(
 ) {
   if (!isBrowser()) return;
 
+  removedAt.set(`${namespace}:${historyKey(entry)}`, Date.now());
   const keys = getNamespaceKeys(namespace);
   const nextEntries = getRecentlyWatchedSnapshot(namespace).filter((candidate) => {
     return candidate.type !== entry.type || candidate.id !== entry.id || candidate.provider !== entry.provider;
@@ -790,6 +856,8 @@ export function useWatchHistorySync(namespace: RecentlyWatchedNamespace = 'papif
     if (!force && Date.now() - lastSyncedRef.current < 5_000) return true;
     inFlightRef.current = fetchKey;
     const fetchStartedAt = Date.now();
+    // A removal can reach the server while this list is on its way, which clears its tombstone.
+    const pendingRemovals = readRecentlyWatchedTombstones(namespace);
     try {
       const historyResponse = await fetch(`/api/watch-history?experience=${encodeURIComponent(namespace)}&includeProgress=1`, {
         cache: 'no-store',
@@ -810,33 +878,30 @@ export function useWatchHistorySync(namespace: RecentlyWatchedNamespace = 'papif
       const serverEntries = applyTombstones(
         (historyJson.entries ?? [])
           .map(serverEntryToClient)
-          .filter((entry): entry is RecentlyWatchedEntry => Boolean(entry)),
-        readRecentlyWatchedTombstones(namespace),
+          .filter((entry): entry is RecentlyWatchedEntry => Boolean(entry))
+          .filter((entry) => {
+            const removed = removedAt.get(`${namespace}:${historyKey(entry)}`) ?? 0;
+            return removed < fetchStartedAt || entry.watchedAt > removed;
+          }),
+        [...pendingRemovals, ...readRecentlyWatchedTombstones(namespace)],
       );
       const baseline = serverBaseline.get(namespace);
-      const serverKeys = new Set(serverEntries.map((entry) => `${entry.provider}:${entry.type}:${entry.id}`));
+      const serverTimes = new Map(serverEntries.map((entry) => [historyKey(entry), entry.watchedAt]));
+      serverWatchedAt.set(namespace, serverTimes);
       const localEntries = getRecentlyWatchedSnapshot(namespace).filter((entry) => {
-        if (baseline === undefined || serverKeys.has(`${entry.provider}:${entry.type}:${entry.id}`)) return true;
+        if (baseline === undefined || serverTimes.has(historyKey(entry))) return true;
         return entry.watchedAt > baseline || isWritePending(namespace, entry);
       });
-      const merged = mergeRecentlyWatched({ localEntries, preferServer: true, serverEntries });
+      // Until local progress is uploaded, a newer local entry must survive an older server copy untouched.
+      const merged = mergeRecentlyWatched({ localEntries, preferServer: baseline !== undefined, serverEntries });
+      if (baseline === undefined) {
+        // The merged list is short. Titles it leaves out must stay until they have been uploaded.
+        const kept = new Set(merged.map(historyKey));
+        merged.push(...localEntries.filter((entry) => !kept.has(historyKey(entry)) && entry.watchedAt > (serverTimes.get(historyKey(entry)) ?? 0)));
+      }
 
       const keys = getNamespaceKeys(namespace);
-      const rawValue = JSON.stringify(merged);
-      const historyChanged = rawValue !== readRawRecentlyWatched(namespace);
-      const historyNeedsUpdate = historyChanged || rawValue !== getCachedRawValue(namespace);
-      if (historyChanged) {
-        try {
-          localStorage.setItem(keys.recentlyWatchedStorageKey, rawValue);
-        } catch {
-          // Storage may be full - keep in-memory cache consistent.
-        }
-        writeSessionCookie(namespace, merged);
-      }
-      if (historyNeedsUpdate) {
-        setCachedRawValue(namespace, rawValue);
-        setCachedEntries(namespace, merged);
-      }
+      storeRecentlyWatched(namespace, merged);
 
       const progressMap = watchedEpisodesFromProgress(historyJson.progress ?? []);
       const cachedSets = new Map<string, Set<string>>();
@@ -869,9 +934,6 @@ export function useWatchHistorySync(namespace: RecentlyWatchedNamespace = 'papif
       serverHydratedNamespace.add(namespace);
       if (baseline !== undefined) serverBaseline.set(namespace, Math.max(baseline, fetchStartedAt));
       lastSyncedRef.current = Date.now();
-      if (historyNeedsUpdate) {
-        window.dispatchEvent(new Event(keys.eventName));
-      }
       if (watchedEpisodesNeedUpdate) {
         window.dispatchEvent(new Event(keys.watchedEpisodesEventName));
       }
@@ -885,22 +947,28 @@ export function useWatchHistorySync(namespace: RecentlyWatchedNamespace = 'papif
     }
   }, [fetchKey, namespace, userId]);
 
-  const initialize = useCallback(async () => {
+  const initialize = useCallback(async (quiet = false) => {
     if (!fetchKey || !userId || initializingRef.current === fetchKey) return;
     initializingRef.current = fetchKey;
-    setInitialSync({ key: null, error: false });
+    if (!quiet) setInitialSync({ key: null, error: false });
+    claimLocalHistory(userId);
     const timer = window.setTimeout(() => {
       if (fetchedRef.current === fetchKey) setInitialSync({ key: fetchKey, error: true });
     }, 15_000);
     try {
-      // Only the visible app belongs on the startup path. Other apps sync afterward.
-      await flushTombstones();
-      if (fetchedRef.current !== fetchKey) return;
-      await pushLocalToServer();
-      if (fetchedRef.current !== fetchKey) return;
-      const ok = await fetchServer(true);
+      // Download first: it answers most visits by itself. Pending removals are filtered out of the list locally.
+      let [ok] = await Promise.all([fetchServer(true), flushTombstones()]);
       if (fetchedRef.current !== fetchKey) return;
       setInitialSync({ key: fetchKey, error: !ok });
+      if (ok) {
+        const uploading = entriesToUpload(namespace).length > 0;
+        await pushLocalToServer();
+        if (fetchedRef.current !== fetchKey) return;
+        // The server decides what to keep: it drops entries that were removed on another device.
+        if (uploading) ok = await fetchServer(true);
+      }
+      if (fetchedRef.current !== fetchKey) return;
+      // Only the visible app belongs on the startup path. Other apps sync afterward.
       if (ok && !uploadedUsers.has(userId)) {
         uploadedUsers.add(userId);
         void Promise.all(ALL_NAMESPACES.filter((name) => name !== namespace).map((name) => pushNamespaceToServer(name).catch(() => undefined)));
@@ -926,13 +994,15 @@ export function useWatchHistorySync(namespace: RecentlyWatchedNamespace = 'papif
 
   useEffect(() => {
     if (!userId || !isBrowser()) return;
-    const onFocus = () => {
-      if (!initializingRef.current) void fetchServer();
+    const refresh = () => {
+      if (initializingRef.current) return;
+      // Without a baseline the first sync never finished, so run all of it again, including the upload.
+      if (serverBaseline.has(namespace)) void fetchServer();
+      else void initialize(true);
     };
+    const onFocus = refresh;
     const onVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        if (!initializingRef.current) void fetchServer();
-      }
+      if (document.visibilityState === 'visible') refresh();
     };
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisibility);
@@ -940,9 +1010,7 @@ export function useWatchHistorySync(namespace: RecentlyWatchedNamespace = 'papif
     let interval: ReturnType<typeof setInterval> | null = null;
     if (intervalMs > 0) {
       interval = setInterval(() => {
-        if (document.visibilityState === 'visible') {
-          if (!initializingRef.current) void fetchServer();
-        }
+        if (document.visibilityState === 'visible') refresh();
       }, intervalMs);
     }
     return () => {
@@ -950,7 +1018,7 @@ export function useWatchHistorySync(namespace: RecentlyWatchedNamespace = 'papif
       document.removeEventListener('visibilitychange', onVisibility);
       if (interval) clearInterval(interval);
     };
-  }, [fetchServer, options.pollIntervalMs, userId]);
+  }, [fetchServer, initialize, namespace, options.pollIntervalMs, userId]);
 
   return useMemo(
     () => ({
@@ -959,7 +1027,7 @@ export function useWatchHistorySync(namespace: RecentlyWatchedNamespace = 'papif
       error: Boolean(fetchKey && initialSync.key === fetchKey && initialSync.error),
       pushLocalToServer,
       refetch: fetchServer,
-      retry: initialize,
+      retry: () => initialize(),
     }),
     [fetchKey, fetchServer, initialSync, initialize, namespace, pushLocalToServer],
   );

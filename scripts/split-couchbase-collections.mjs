@@ -2,7 +2,7 @@ import 'dotenv/config';
 
 import { createRequire } from 'node:module';
 import { appendFileSync } from 'node:fs';
-import { collectionForRecord, COLLECTIONS, INDEXES } from './couchbase-layout.mjs';
+import { collectionForRecord, COLLECTIONS, ensureIndexes } from './couchbase-layout.mjs';
 
 const require = createRequire(import.meta.url);
 const couchbase = require('couchbase');
@@ -50,13 +50,9 @@ async function main() {
         appendFileSync(auditPath, `\n[${new Date().toISOString()}] createCollection ${bucket.name}.${scopeName}.${name}\nResult: created\n`);
       }
     }
-    for (const name of COLLECTIONS) {
-      const collection = scope.collection(name);
-      for (const [indexName, fields] of INDEXES[name]) {
-        await collection.queryIndexes().createIndex(indexName, fields, { ignoreIfExists: true });
-        appendFileSync(auditPath, `\n[${new Date().toISOString()}] createIndex ${bucket.name}.${scopeName}.${name}.${indexName} (${fields.join(', ')})\nResult: exists or created\n`);
-      }
-    }
+    const indexes = await ensureIndexes(cluster, bucket.name, scopeName, COLLECTIONS);
+    appendFileSync(auditPath, `\n[${new Date().toISOString()}] ensureIndexes ${bucket.name}.${scopeName}\nResult: ${JSON.stringify(indexes)}\n`);
+    if (indexes.failed.length) throw new Error(`Index setup failed: ${indexes.failed.join('; ')}`);
     let copied = 0;
     for (const row of snapshot) {
       const name = collectionForRecord(row.document.type, row.document);

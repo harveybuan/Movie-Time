@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { deleteWatchHistoryForUser } from '@/lib/media/watch-history';
 import { withApiErrors } from '@/lib/api/with-api-errors';
+import { publishLibraryEvent } from '@/lib/realtime/publish';
 
 async function handleDELETE(request: Request) {
   const session = await auth();
@@ -27,6 +28,9 @@ async function handleDELETE(request: Request) {
     body.mediaType,
   );
 
+  publishLibraryEvent(session.user.id, {
+    kind: 'removed', id: body.mediaId, provider: body.mediaProvider, type: body.mediaType,
+  });
   return NextResponse.json({ deleted: true });
 }
 

@@ -12,6 +12,7 @@ import {
   validateTitle,
 } from '@/lib/validation/media-identity';
 import { withApiErrors } from '@/lib/api/with-api-errors';
+import { publishLibraryEvent } from '@/lib/realtime/publish';
 
 async function handleGET(request: Request) {
   const session = await auth();
@@ -97,6 +98,7 @@ async function handlePOST(request: Request) {
     updatedAt: now,
   });
 
+  publishLibraryEvent(session.user.id, { kind: 'library' });
   return NextResponse.json({ bookmark }, { status: 201 });
 }
 

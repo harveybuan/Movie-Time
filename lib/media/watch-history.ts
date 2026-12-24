@@ -142,12 +142,6 @@ export async function upsertWatchHistoryWithProgress(
     ? entry.watchedAt : Date.now();
 
   const markerId = deletedMarkerId(userId, entry.id, entry.provider, entry.type);
-  const deletedMarker = await readRecord<AppRecord & { deletedAt: string }>(DELETED_TYPE, markerId, { experience });
-  if (deletedMarker) {
-    // A stale copy from another device must not resurrect an entry the user removed.
-    if (Date.parse(deletedMarker.deletedAt) >= incomingWatchedAtMs) return null;
-    await deleteRecord(DELETED_TYPE, markerId);
-  }
   const watchedAt = new Date(incomingWatchedAtMs);
   const completed = isCompleted(normalized.progressPercent, normalized.progressSeconds, normalized.durationSeconds);
 
@@ -165,13 +159,20 @@ export async function upsertWatchHistoryWithProgress(
     mediaProvider: entry.provider,
     mediaType: entry.type,
   };
-  const [existingProgress, existingHistory] = await Promise.all([
+  const [deletedMarker, existingProgress, existingHistory] = await Promise.all([
+    readRecord<AppRecord & { deletedAt: string }>(DELETED_TYPE, markerId, { experience }),
     findRecord<AppRecord & {
       id: string; durationSeconds: number | null; progressPercent: number; progressSeconds: number;
       posterUrl: string | null; backdropUrl: string | null; completed: boolean;
     }>('watchProgress', progressKey),
     findRecord<AppRecord & { id: string }>('watchHistory', historyKey),
   ]);
+
+  if (deletedMarker) {
+    // A stale copy from another device must not resurrect an entry the user removed.
+    if (Date.parse(deletedMarker.deletedAt) >= incomingWatchedAtMs) return null;
+    await deleteRecord(DELETED_TYPE, markerId);
+  }
 
   const decision = shouldApplyIncomingProgress(
     existingProgress

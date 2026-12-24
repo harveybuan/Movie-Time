@@ -11,6 +11,9 @@ import { LoadingIndicator } from '@/components/ui/loading-indicator';
 import { announceLibraryChange, PERSONAL_LIBRARY_CHANGED, useBookmarks } from '@/lib/hooks/use-bookmarks';
 import { removeRecentlyWatched } from '@/lib/hooks/use-recently-watched';
 import { buildPersonalCollections, EMPTY_PERSONAL_LIBRARY, recordToEntry, recordTitleKey, titleKey, type PersonalLibraryData } from '@/lib/media/personal-library';
+import { isPersonalLibrary, readLibrarySnapshot, writeLibrarySnapshot } from '@/lib/media/personal-library-cache';
+import type { LibraryEvent } from '@/lib/realtime/library-events';
+import { useLibraryEvents } from '@/lib/realtime/use-library-events';
 import { buildWatchHref } from '@/lib/media/routes';
 import { consumePlaybackReturn } from '@/lib/media/playback-return';
 import { papiflixExperience, papianimeExperience } from '@/lib/media/experience';
@@ -35,6 +38,29 @@ function LibraryRow({ id, title, description, children, empty }: { id: string; t
   </section>;
 }
 
+/** Leaves out titles removed on this device whose removal has not reached the server yet. */
+function withoutPendingRemovals(data: PersonalLibraryData): PersonalLibraryData {
+  const allowed = buildTombstoneFilter([...readRecentlyWatchedTombstones('papiflix'), ...readRecentlyWatchedTombstones('papianime')]);
+  return { ...data, history: data.history.filter((record) => allowed({ id: record.mediaId, provider: record.mediaProvider, type: record.mediaType })) };
+}
+
+function applyHistoryEvent(data: PersonalLibraryData, event: LibraryEvent): PersonalLibraryData {
+  if (event.kind === 'library') return data;
+  if (event.kind === 'removed') {
+    const key = titleKey({ id: event.id, provider: event.provider, type: event.type } as LibraryMediaEntry);
+    return { ...data, history: data.history.filter((item) => recordTitleKey(item) !== key), progress: data.progress.filter((item) => recordTitleKey(item) !== key) };
+  }
+  const record = event.entry as unknown as PersonalLibraryData['history'][number];
+  const key = recordTitleKey(record);
+  const current = data.history.find((item) => recordTitleKey(item) === key);
+  if (current && String(current.watchedAt) > String(record.watchedAt)) return data;
+  const episode = event.progress as unknown as PersonalLibraryData['progress'][number];
+  const progress = episode.completed
+    ? [episode, ...data.progress.filter((item) => recordTitleKey(item) !== key || item.season !== episode.season || item.episode !== episode.episode)]
+    : data.progress;
+  return { ...data, history: [record, ...data.history.filter((item) => item !== current)], progress };
+}
+
 export function MyPapiFlixPage() {
   const { data: session, status } = useSession();
   const userId = session?.user?.id;
@@ -55,6 +81,12 @@ export function MyPapiFlixPage() {
     controller.current?.abort();
     const request = new AbortController(); controller.current = request;
     setLoading(true);
+    // Show this account's last known library while the fresh copy loads.
+    setState((current) => {
+      if (current.owner === userId) return current;
+      const snapshot = readLibrarySnapshot(userId);
+      return { owner: userId, data: snapshot ? withoutPendingRemovals(snapshot) : EMPTY_PERSONAL_LIBRARY, error: null };
+    });
     try {
       // Flush earlier offline removals before accepting a fresh account snapshot.
       await Promise.all((['papiflix', 'papianime'] as const).map(async (namespace) => {
@@ -67,14 +99,18 @@ export function MyPapiFlixPage() {
       }));
       const response = await fetch('/api/my-papiflix', { cache: 'no-store', signal: AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]) });
       const data = await response.json();
-      if (!response.ok || !['bookmarks', 'history', 'progress', 'likes', 'trailers'].every((key) => Array.isArray(data[key]))) throw new Error(data.error ?? 'Your library could not be loaded.');
-      const allowed = buildTombstoneFilter([...readRecentlyWatchedTombstones('papiflix'), ...readRecentlyWatchedTombstones('papianime')]);
-      data.history = data.history.filter((record: PersonalLibraryData['history'][number]) => allowed({ id: record.mediaId, provider: record.mediaProvider, type: record.mediaType }));
-      if (!request.signal.aborted && activeUser.current === userId) setState({ owner: userId, data, error: null });
+      if (!response.ok || !isPersonalLibrary(data)) throw new Error(data.error ?? 'Your library could not be loaded.');
+      if (!request.signal.aborted && activeUser.current === userId) setState({ owner: userId, data: withoutPendingRemovals(data), error: null });
     } catch (failure) {
       if (!request.signal.aborted && activeUser.current === userId) setState((current) => ({ ...current, owner: userId, data: current.owner === userId ? current.data : EMPTY_PERSONAL_LIBRARY, error: failure instanceof Error ? failure.message : 'Your library could not be loaded.' }));
     } finally { if (!request.signal.aborted && activeUser.current === userId) setLoading(false); }
   }, [userId]);
+  useEffect(() => {
+    if (userId && state.owner === userId && state.data !== EMPTY_PERSONAL_LIBRARY) writeLibrarySnapshot(userId, state.data);
+  }, [state, userId]);
+  useLibraryEvents(useCallback((event: LibraryEvent) => {
+    setState((current) => current.owner && current.owner === activeUser.current ? { ...current, data: applyHistoryEvent(current.data, event) } : current);
+  }, []));
   useEffect(() => {
     if (!userId) return;
     void refresh();

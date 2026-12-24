@@ -86,7 +86,7 @@ function routes(relativePath, authenticated = true) {
     findRecords: async (...args) => { calls.push(['find', ...args]); return []; },
   };
   const NextResponse = { json: (body, options = {}) => new Response(JSON.stringify(body), { ...options, headers: { 'Content-Type': 'application/json', ...options.headers } }) };
-  return { calls, api: load(relativePath, { 'next/server': { NextResponse }, '@/lib/auth': { auth }, '@/lib/db/records': records, '@/lib/media/personal-library-validation': validation }) };
+  return { calls, api: load(relativePath, { 'next/server': { NextResponse }, '@/lib/auth': { auth }, '@/lib/db/records': records, '@/lib/realtime/publish': { publishLibraryEvent: () => {} }, '@/lib/media/personal-library-validation': validation }) };
 }
 const request = (method, body) => new Request('http://localhost/api/test', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 test('like accepts the actual movie entry payload with optimized artwork and supports unlike', async () => {

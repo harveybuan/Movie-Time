@@ -97,6 +97,7 @@ test('combined history API requires authentication and queries only the current 
     'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) } },
     '@/lib/auth': { auth: async () => signedIn ? { user: { id: 'fixture-user' } } : null },
     '@/lib/media/watch-history': { MAX_WATCH_HISTORY_ENTRIES: 24 },
+    '@/lib/realtime/publish': { publishLibraryEvent: () => {} },
     '@/lib/db/records': { findRecords: async (type, filters) => { queries.push({ type, filters }); return [{ id: type }]; } },
   });
   const request = new Request('http://localhost/api/watch-history?experience=papiflix&includeProgress=1');
@@ -106,7 +107,10 @@ test('combined history API requires authentication and queries only the current 
   const response = await route.GET(request);
   assert.deepEqual(await response.json(), { entries: [{ id: 'watchHistory' }], progress: [{ id: 'watchProgress' }] });
   assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
-  assert.deepEqual(queries.map(q => q.filters), Array(2).fill({ userId: 'fixture-user', experience: 'papiflix' }));
+  assert.deepEqual(queries.map(q => q.filters), [
+    { userId: 'fixture-user', experience: 'papiflix' },
+    { userId: 'fixture-user', experience: 'papiflix', completed: true },
+  ]);
 });
 
 test('history sync bounds database concurrency and reports partial failures', async () => {

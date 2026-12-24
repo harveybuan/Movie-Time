@@ -13,6 +13,7 @@ import type { MediaExperienceConfig } from '@/lib/media/experience';
 import { useDebouncedValue } from '@/lib/hooks/use-debounced-value';
 import { useDialogFocus } from '@/lib/hooks/use-dialog-focus';
 import { removeRecentlyWatched, restoreHomeScrollIfRequested, saveHomeScrollPosition, useRecentlyWatched, useWatchHistorySync } from '@/lib/hooks/use-recently-watched';
+import { useLibraryEvents } from '@/lib/realtime/use-library-events';
 import { getMediaKindLabel, type LibraryMediaEntry, type LibrarySection } from '@/lib/media/types';
 import { getAuthPromptCopy, type AuthPromptReason } from '@/lib/media/user-actions';
 import type { PersonSummary } from '@/lib/people/types';
@@ -147,7 +148,7 @@ function ExperienceSwitcher({ experience }: { experience: MediaExperienceConfig 
 }
 
 export function HomePage({ discoveryError, experience, sections }: HomePageProps) {
-  const { data: session, status: sessionStatus } = useSession();
+  const { data: session } = useSession();
   const isAuthenticated = Boolean(session?.user?.id);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -157,10 +158,10 @@ export function HomePage({ discoveryError, experience, sections }: HomePageProps
   const [navScrolled, setNavScrolled] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [authPromptReason, setAuthPromptReason] = useState<AuthPromptReason>('default');
-  const localHistory = useRecentlyWatched(experience.id);
+  // Saved on this device, so it shows at once; the account copy merges in when it arrives.
+  const recentlyWatched = useRecentlyWatched(experience.id);
   const historySync = useWatchHistorySync(experience.id, { pollIntervalMs: 60_000 });
-  // Public browsing can paint immediately; account progress waits for fresh validation.
-  const recentlyWatched = sessionStatus === 'loading' || historySync.loading || historySync.error ? [] : localHistory;
+  useLibraryEvents();
   const inputRef = useRef<HTMLInputElement>(null);
   const searchDialogRef = useRef<HTMLDivElement>(null);
   const debouncedQuery = useDebouncedValue(query.trim(), 200);
@@ -445,10 +446,10 @@ export function HomePage({ discoveryError, experience, sections }: HomePageProps
       ) : null}
 
       <div className="browse-shelves space-y-10 py-8">
-        {historySync.loading ? <div className="safe-page-x"><LoadingIndicator label="Updating your watch history" /></div> : null}
+        {historySync.loading && recentlyWatched.length === 0 ? <div className="safe-page-x"><LoadingIndicator label="Updating your watch history" /></div> : null}
         {historySync.error ? (
           <div role="alert" className="safe-page-x flex flex-wrap items-center gap-3 text-sm text-zinc-400">
-            <span>Your watch history couldn’t refresh. Your saved progress is preserved. Reconnect or retry to update your list.</span>
+            <span>Couldn’t update your watch history. Titles saved on this device are still here.</span>
             <button type="button" onClick={() => void historySync.retry()} className="rounded-full border border-white/20 px-4 py-2 text-white">Retry</button>
           </div>
         ) : null}
