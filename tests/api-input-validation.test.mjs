@@ -288,3 +288,36 @@ test('analytics retries a failed collection creation later without failing reque
     delete globalThis.papiflixAnalyticsRetryAt;
   }
 });
+
+test('an unreachable database fails fast, is not retried by every request, and recovers', async (t) => {
+  const names = ['COUCHBASE_CONNECTION_STRING', 'COUCHBASE_USERNAME', 'COUCHBASE_PASSWORD', 'COUCHBASE_BUCKET'];
+  const saved = names.map((name) => process.env[name]);
+  names.forEach((name) => { process.env[name] = 'fixture'; });
+  t.mock.method(console, 'error', () => {});
+  t.mock.timers.enable({ apis: ['Date'] });
+  delete globalThis.papiflixCouchbase;
+  t.after(() => {
+    delete globalThis.papiflixCouchbase;
+    names.forEach((name, i) => { if (saved[i] === undefined) delete process.env[name]; else process.env[name] = saved[i]; });
+  });
+
+  const attempts = [];
+  let online = false;
+  const { getCouchbase } = load('lib/db/couchbase.ts', { couchbase: { connect: async (_, options) => {
+    attempts.push(options);
+    if (!online) throw new Error('unreachable');
+    return { bucket: () => ({ scope: () => ({}) }) };
+  } } });
+
+  await assert.rejects(getCouchbase(), /unreachable/);
+  await assert.rejects(getCouchbase(), /unreachable/);
+  assert.equal(attempts.length, 1, 'requests during the cooldown reuse the failure');
+  assert.equal(attempts[0].configProfile, undefined, 'a config profile overrides explicit timeouts');
+  for (const name of ['bootstrapTimeout', 'connectTimeout', 'kvTimeout', 'queryTimeout']) assert.ok(attempts[0].timeouts[name] <= 10_000, name);
+
+  online = true;
+  t.mock.timers.tick(10_000);
+  assert.ok((await getCouchbase()).scope);
+  await getCouchbase();
+  assert.equal(attempts.length, 2, 'a live connection is reused');
+});
