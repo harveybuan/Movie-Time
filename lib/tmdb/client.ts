@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { fetchWithTimeout } from '@/lib/fetch-timeout';
+
 import { readTmdbCredentials, type TmdbCredentials } from './credentials';
 import { isAnimeTitle } from './anime-filter';
 import {
@@ -493,7 +495,7 @@ async function requestTmdb(pathname: string): Promise<Response | TmdbLookupFailu
     const requestUrl = buildMetadataRequestUrl(pathname, target);
 
     try {
-      const response = await fetch(requestUrl, {
+      const response = await fetchWithTimeout(requestUrl, {
         headers: buildMetadataRequestHeaders(target),
         next: {
           revalidate: 86400,
@@ -549,7 +551,7 @@ export async function requestOfficialTmdb<T>(
   });
 
   try {
-    const response = await fetch(requestUrl, {
+    const response = await fetchWithTimeout(requestUrl, {
       headers: buildTmdbRequestHeaders(credentials),
       next: {
         revalidate: 3600,

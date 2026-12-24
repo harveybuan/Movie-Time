@@ -25,6 +25,7 @@ function loadTsModuleWithRequire(relativePath, options = {}) {
     if (Object.prototype.hasOwnProperty.call(stubs, specifier)) {
       return stubs[specifier];
     }
+    if (specifier === '@/lib/fetch-timeout') return loadTsModuleWithRequire('lib/fetch-timeout.ts');
     if (specifier === '@/lib/env') return loadTsModuleWithRequire('lib/env.ts');
     if (specifier === './credentials') return loadTsModuleWithRequire('lib/tmdb/credentials.ts');
     throw new Error(`Unexpected import while loading ${relativePath}: ${specifier}`);

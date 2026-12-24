@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { fetchWithTimeout } from '@/lib/fetch-timeout';
 import { readTmdbCredentials } from '@/lib/tmdb/credentials';
 
 const TMDB_API_BASE_URL = process.env.TMDB_API_BASE_URL?.trim() || 'https://api.themoviedb.org/3';
@@ -44,7 +45,7 @@ async function fetchImdbIdFromTmdb(tmdbId: string, type: string): Promise<string
     const queryString = buildTmdbQueryParams();
     const url = queryString ? `${buildTmdbUrl(tmdbId, type)}?${queryString}` : buildTmdbUrl(tmdbId, type);
 
-    const response = await fetch(url, {
+    const response = await fetchWithTimeout(url, {
       headers: buildTmdbHeaders(),
       next: {
         revalidate: 86400,

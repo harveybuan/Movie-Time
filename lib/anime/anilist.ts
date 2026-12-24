@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { appConfig } from '@/lib/config';
+import { fetchWithTimeout } from '@/lib/fetch-timeout';
 
 // Imported lazily below via a deferred require to avoid a circular-type
 // dependency at module evaluation time (episodes.ts imports AnilistMedia type
@@ -203,7 +204,7 @@ export async function requestAnilist<T>(query: string, variables: Record<string,
     headers['X-Anilist-Client-Id'] = appConfig.anilistClientId;
   }
 
-  const response = await fetch(appConfig.anilistGraphqlUrl, {
+  const response = await fetchWithTimeout(appConfig.anilistGraphqlUrl, {
     body: JSON.stringify({ query, variables }),
     headers,
     method: 'POST',
