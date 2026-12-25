@@ -13,7 +13,6 @@ import type { MediaExperienceConfig } from '@/lib/media/experience';
 import { useDebouncedValue } from '@/lib/hooks/use-debounced-value';
 import { useDialogFocus } from '@/lib/hooks/use-dialog-focus';
 import { removeRecentlyWatched, restoreHomeScrollIfRequested, saveHomeScrollPosition, useRecentlyWatched, useWatchHistorySync } from '@/lib/hooks/use-recently-watched';
-import { useOfficialTitles } from '@/lib/availability/use-availability';
 import { useLibraryEvents } from '@/lib/realtime/use-library-events';
 import { getMediaKindLabel, type LibraryMediaEntry, type LibrarySection } from '@/lib/media/types';
 import { getAuthPromptCopy, type AuthPromptReason } from '@/lib/media/user-actions';
@@ -290,8 +289,7 @@ export function HomePage({ discoveryError, experience, sections }: HomePageProps
     return () => controller.abort(new DOMException('Query changed', 'AbortError'));
   }, [debouncedQuery, experience.searchEndpoint, experience.id, experience.peopleSource]);
 
-  const officialSearchResults = useOfficialTitles(searchResults);
-  const featuredItems = useMemo(() => getFeaturedItems(sections), [sections]);
+  const featuredItems = getFeaturedItems(sections);
   // Loads after first paint, so it sits below the first shelf: anything it pushes down is already off-screen (no CLS).
   const partyRow = experience.id === 'papiflix' || experience.id === 'papianime'
     ? <LivePartiesRow experience={experience.id} />
@@ -398,11 +396,9 @@ export function HomePage({ discoveryError, experience, sections }: HomePageProps
                   <LoadingIndicator label="Searching" />
                 ) : searchError && searchResults.length === 0 && searchPeople.length === 0 ? (
                   <p role="alert" className="text-center text-sm text-zinc-400">Search is temporarily unavailable. Please try again.</p>
-                ) : officialSearchResults.length === 0 && searchPeople.length === 0 ? (
+                ) : searchResults.length === 0 && searchPeople.length === 0 ? (
                   <p className="text-center text-sm text-zinc-400">
-                    {searchResults.length > 0
-                      ? <>No official service offers a match for &ldquo;{debouncedQuery}&rdquo; in your country.</>
-                      : <>No results for &ldquo;{debouncedQuery}&rdquo;</>}
+                    No results for &ldquo;{debouncedQuery}&rdquo;
                   </p>
                 ) : (
                   <>
@@ -413,12 +409,12 @@ export function HomePage({ discoveryError, experience, sections }: HomePageProps
                         people={searchPeople}
                       />
                     ) : null}
-                    {officialSearchResults.length > 0 ? (
+                    {searchResults.length > 0 ? (
                       <div className="flex flex-col gap-3">
                         {searchPeople.length > 0 ? (
                           <h2 className="text-xs font-semibold uppercase tracking-[0.2em] text-zinc-400">Titles</h2>
                         ) : null}
-                        {officialSearchResults.map((entry) => (
+                        {searchResults.map((entry) => (
                           <SearchResultCard key={`${entry.provider}:${entry.type}:${entry.id}`} entry={entry} onSelect={openDetails} />
                         ))}
                       </div>
@@ -464,7 +460,6 @@ export function HomePage({ discoveryError, experience, sections }: HomePageProps
             key="recently-watched"
             title={experience.id === 'papimanga' ? 'Recently Read' : 'Recently Watched'}
             entries={recentlyWatched}
-            keepUnavailable
             loop={false}
             onEntryRemove={removeRecentEntry}
             onEntrySelect={openDetails}

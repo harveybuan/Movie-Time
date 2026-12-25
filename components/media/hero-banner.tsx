@@ -7,17 +7,16 @@ import { BookOpen, ChevronLeft, ChevronRight, Info, Pause, Play } from 'lucide-r
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 
 import type { RecentlyWatchedEntry } from '@/lib/hooks/use-recently-watched';
-import { useOfficialTitles } from '@/lib/availability/use-availability';
 import { buildWatchHref } from '@/lib/media/routes';
-import { getMediaKindLabel, isMangaProvider, type LibraryMediaEntry } from '@/lib/media/types';
-
-import { OfficialWatchButton } from './official-watch';
+import { rememberPlaybackReturn } from '@/lib/media/playback-return';
+import { getMediaKindLabel, isMangaProvider, type LibraryMediaEntry, type PlaybackLanguage } from '@/lib/media/types';
 
 interface HeroBannerProps {
   items: LibraryMediaEntry[];
-  onInfoSelect: (entry: LibraryMediaEntry) => void;
+  onInfoSelect?: (entry: LibraryMediaEntry) => void;
   /** Stop auto-advancing, e.g. while a modal or overlay covers the hero. */
   paused?: boolean;
+  preferredAnimeLanguage?: PlaybackLanguage;
   recentlyWatched?: RecentlyWatchedEntry[];
   watchBasePath?: string;
 }
@@ -31,14 +30,14 @@ function findResumeEntry(entry: LibraryMediaEntry, recentlyWatched: RecentlyWatc
 }
 
 export function HeroBanner({
-  items: allItems,
+  items,
   onInfoSelect,
   paused = false,
+  preferredAnimeLanguage,
   recentlyWatched,
   watchBasePath,
 }: HeroBannerProps) {
-  const items = useOfficialTitles(allItems);
-  const [selectedIndex, setActiveIndex] = useState(0);
+  const [activeIndex, setActiveIndex] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
   // Explicit, persistent pause (WCAG 2.2.2) — unlike hover/focus, it survives leaving the hero.
   const [isUserPaused, setIsUserPaused] = useState(false);
@@ -47,8 +46,6 @@ export function HeroBanner({
   const prefersReducedMotion = useReducedMotion();
   const touchStartX = useRef<number | null>(null);
   const count = items.length;
-  // The list gets shorter when a title turns out to have no official option.
-  const activeIndex = count ? selectedIndex % count : 0;
   const shouldAutoAdvance =
     count > 1 && !paused && !isUserPaused && !isHovered && !hasFocusWithin && isPageVisible && !prefersReducedMotion;
 
@@ -88,11 +85,25 @@ export function HeroBanner({
   const heroImageUrl = active.backdropUrl ?? active.posterUrl;
   const playHref = buildWatchHref(active, {
     basePath: watchBasePath,
-    episode: resumeEntry?.episode,
-    language: resumeEntry?.defaultLanguage,
-    season: resumeEntry?.season,
+    episode: resumeEntry?.provider === 'mangadex' ? resumeEntry.episode : resumeEntry?.type === 'tv' ? resumeEntry.episode : undefined,
+    language: resumeEntry?.defaultLanguage ?? preferredAnimeLanguage,
+    progress: resumeEntry?.progressSeconds,
+    season: resumeEntry?.provider === 'mangadex' ? resumeEntry.season : resumeEntry?.type === 'tv' ? resumeEntry.season : undefined,
   });
-  const playLabel = resumeEntry?.episode ? `Continue Ch. ${resumeEntry.episode}` : resumeEntry ? 'Continue Reading' : 'Read';
+  const playLabel =
+    isManga
+      ? resumeEntry?.episode
+        ? `Continue Ch. ${resumeEntry.episode}`
+        : resumeEntry
+          ? 'Continue Reading'
+          : 'Read'
+      : resumeEntry?.type === 'tv' && resumeEntry.episode
+        ? resumeEntry.season
+          ? `Continue S${resumeEntry.season} E${resumeEntry.episode}`
+          : `Continue E${resumeEntry.episode}`
+      : resumeEntry?.progressSeconds
+        ? 'Continue'
+        : 'Play';
 
   const go = (index: number) => {
     setActiveIndex(((index % count) + count) % count);
@@ -184,29 +195,33 @@ export function HeroBanner({
               ) : null}
 
               <div className="flex flex-wrap gap-3 pt-1">
-                {isManga ? (
+                <Link
+                  href={playHref}
+                  onClick={() => { if (!isManga) rememberPlaybackReturn(active, active.provider === 'tmdb' ? 'papiflix' : 'papianime'); }}
+                  className="inline-flex items-center gap-2 rounded-md bg-white px-6 py-2.5 text-sm font-bold text-black transition-all hover:bg-zinc-200 active:scale-95"
+                >
+                  {isManga ? <BookOpen className="h-4 w-4" /> : <Play className="h-4 w-4 fill-current" />}
+                  {playLabel}
+                </Link>
+                {onInfoSelect ? (
+                  <button
+                    type="button"
+                    onClick={() => onInfoSelect(active)}
+                    className="inline-flex items-center gap-2 rounded-md bg-zinc-700/60 px-6 py-2.5 text-sm font-semibold text-white backdrop-blur-sm transition-all hover:bg-zinc-600/70 active:scale-95"
+                  >
+                    <Info className="h-4 w-4" />
+                    More Info
+                  </button>
+                ) : (
                   <Link
                     href={playHref}
-                    className="inline-flex items-center gap-2 rounded-md bg-white px-6 py-2.5 text-sm font-bold text-black transition-all hover:bg-zinc-200 active:scale-95"
+                    onClick={() => { if (!isManga) rememberPlaybackReturn(active, active.provider === 'tmdb' ? 'papiflix' : 'papianime'); }}
+                    className="inline-flex items-center gap-2 rounded-md bg-zinc-700/60 px-6 py-2.5 text-sm font-semibold text-white backdrop-blur-sm transition-all hover:bg-zinc-600/70 active:scale-95"
                   >
-                    <BookOpen className="h-4 w-4" />
-                    {playLabel}
+                    <Info className="h-4 w-4" />
+                    More Info
                   </Link>
-                ) : (
-                  <OfficialWatchButton
-                    entry={active}
-                    onDetails={onInfoSelect}
-                    className="inline-flex max-w-full items-center gap-2 rounded-md bg-white px-6 py-2.5 text-sm font-bold text-black transition-all hover:bg-zinc-200 active:scale-95"
-                  />
                 )}
-                <button
-                  type="button"
-                  onClick={() => onInfoSelect(active)}
-                  className="inline-flex items-center gap-2 rounded-md bg-zinc-700/60 px-6 py-2.5 text-sm font-semibold text-white backdrop-blur-sm transition-all hover:bg-zinc-600/70 active:scale-95"
-                >
-                  <Info className="h-4 w-4" />
-                  More Info
-                </button>
               </div>
             </motion.div>
           </AnimatePresence>

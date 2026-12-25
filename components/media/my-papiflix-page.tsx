@@ -14,6 +14,7 @@ import { buildPersonalCollections, EMPTY_PERSONAL_LIBRARY, recordToEntry, record
 import { isPersonalLibrary, readLibrarySnapshot, writeLibrarySnapshot } from '@/lib/media/personal-library-cache';
 import type { LibraryEvent } from '@/lib/realtime/library-events';
 import { useLibraryEvents } from '@/lib/realtime/use-library-events';
+import { buildWatchHref } from '@/lib/media/routes';
 import { consumePlaybackReturn } from '@/lib/media/playback-return';
 import { papiflixExperience, papianimeExperience } from '@/lib/media/experience';
 import { getAuthPromptCopy, type AuthPromptReason } from '@/lib/media/user-actions';
@@ -179,7 +180,8 @@ export function MyPapiFlixPage() {
           {loading ? <p role="status" className="text-xs text-zinc-500">Updating your library…</p> : null}
           <LibraryRow id="continue" title="Continue Watching" description="Pick up where you left off. Remove a title to clear its watch history." empty="Start a movie, show, or anime and find it here.">
             {collections.continueWatching.map((entry) => <PersonalTitleCard key={titleKey(entry)} entry={entry} onSelect={setSelected} onRemove={() => void removeHistory(entry)} pending={pending === titleKey(entry)} progressPercent={entry.progressPercent ?? 0}
-              episodeLabel={entry.type === 'tv' && entry.episode ? `${entry.provider === 'tmdb' ? `Season ${entry.season || '1'} · ` : ''}Episode ${entry.episode}` : undefined} />)}
+              episodeLabel={entry.type === 'tv' && entry.episode ? `${entry.provider === 'tmdb' ? `Season ${entry.season || '1'} · ` : ''}Episode ${entry.episode}` : undefined}
+              playLabel="Continue" href={buildWatchHref(entry, { episode: entry.episode, season: entry.season, progress: entry.progressPercent && entry.progressPercent >= 95 ? 0 : entry.progressSeconds, language: entry.defaultLanguage })} />)}
           </LibraryRow>
           <LibraryRow id="list" title="My List" description="Your favorites across PapiFlix and PapiAnime." empty="Add favorites from a title’s My List menu.">
             {collections.myList.flatMap((record) => { const entry = recordToEntry(record); return entry ? [<PersonalTitleCard key={record.id} entry={entry} onSelect={setSelected} pending={pending === record.id} onRemove={() => void bookmarkAction(record.id, () => removeBookmark(record.id))} status={record.status} onStatusChange={(value) => void bookmarkAction(record.id, () => updateStatus(record.id, value))} />] : []; })}
@@ -191,7 +193,7 @@ export function MyPapiFlixPage() {
             {collections.trailers.flatMap((record) => { const entry = recordToEntry(record); return entry ? [<PersonalTitleCard key={record.id} entry={entry} onSelect={setSelected} artwork={record.trailer.thumbnailUrl} episodeLabel={record.trailer.title} playLabel="Trailer" onPlay={() => setTrailer({ entry, trailer: record.trailer })} />] : []; })}
           </LibraryRow>
           <LibraryRow id="again" title="Watch It Again" description="Finished movies and completed series. Mark a series Completed from My List when you finish it." empty="Completed titles will appear here, ready to restart.">
-            {collections.watchAgain.map((entry) => <PersonalTitleCard key={titleKey(entry)} entry={entry} onSelect={setSelected} />)}
+            {collections.watchAgain.map((entry) => <PersonalTitleCard key={titleKey(entry)} entry={entry} onSelect={setSelected} playLabel="Play again" href={buildWatchHref(entry, { episode: 1, season: 1, progress: 0, language: entry.defaultLanguage })} />)}
           </LibraryRow>
           <LibraryRow id="recent" title="Recently Watched" description="Your recent viewing, including completed titles." empty="Your watch history is empty.">
             {collections.recentlyWatched.map((entry) => <PersonalTitleCard key={titleKey(entry)} entry={entry} onSelect={setSelected} onRemove={() => void removeHistory(entry)} pending={pending === titleKey(entry)} />)}
