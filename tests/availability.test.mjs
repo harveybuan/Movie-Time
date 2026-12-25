@@ -174,8 +174,8 @@ test('titles without an answer are not requested in a loop, but can be asked for
     react: { useEffect: (run) => { run(); }, useMemo: (run) => run(), useSyncExternalStore: (_subscribe, read) => read() },
   });
   const settle = () => new Promise((resolve) => setImmediate(resolve));
-  const render = async () => { const shown = client.useOfficialTitles([{ id: '1', provider: 'tmdb', type: 'movie' }]); await settle(); return shown; };
-  for (let index = 0; index < 5; index += 1) assert.equal((await render()).length, 1);
+  const render = async () => { const shown = client.useWatchOffers({ id: '1', provider: 'tmdb', type: 'movie' }); await settle(); return shown; };
+  for (let index = 0; index < 5; index += 1) assert.equal((await render()).offers, undefined);
   assert.equal(requests.length, 1);
   t.mock.timers.tick(31_000);
   await render();

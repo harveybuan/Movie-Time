@@ -1,21 +1,23 @@
 'use client';
 
 import Image from 'next/image';
+import Link from 'next/link';
 import { Info, Play, X } from 'lucide-react';
+import { buildWatchHref } from '@/lib/media/routes';
+import { rememberPlaybackReturn } from '@/lib/media/playback-return';
 import { BOOKMARK_STATUSES, BOOKMARK_STATUS_LABELS, type BookmarkStatus } from '@/lib/media/user-actions';
 import { getMediaKindLabel, type LibraryMediaEntry, type MediaExperience } from '@/lib/media/types';
-import { OfficialWatchButton } from './official-watch';
 
 export function PersonalTitleCard({ entry, onSelect, onRemove, pending = false, progressPercent, episodeLabel,
-  playLabel = 'Play', status, onStatusChange, artwork, extraAction, onPlay }: {
+  href, playLabel = 'Play', status, onStatusChange, artwork, extraAction, onPlay }: {
   entry: LibraryMediaEntry; onSelect: (entry: LibraryMediaEntry) => void; onRemove?: () => void;
-  pending?: boolean; progressPercent?: number; episodeLabel?: string; playLabel?: string;
+  pending?: boolean; progressPercent?: number; episodeLabel?: string; href?: string; playLabel?: string;
   status?: BookmarkStatus; onStatusChange?: (status: BookmarkStatus) => void; artwork?: string;
   extraAction?: React.ReactNode; onPlay?: () => void;
 }) {
   const experience: MediaExperience = entry.provider === 'mangadex' ? 'papimanga' : entry.provider === 'tmdb' ? 'papiflix' : 'papianime';
   const image = artwork ?? entry.backdropUrl ?? entry.posterUrl;
-  const actionClass = 'inline-flex min-h-11 min-w-0 items-center justify-center gap-2 rounded bg-white px-4 text-xs font-bold text-black transition hover:bg-zinc-300';
+  const actionClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded bg-white px-4 text-xs font-bold text-black transition hover:bg-zinc-300';
   return <article aria-label={entry.title} className="group relative min-w-0 rounded-md bg-[#181818] transition-colors hover:bg-[#242424]">
     <div className="relative aspect-video overflow-hidden rounded-t-md bg-zinc-900">
       <button type="button" onClick={() => onSelect(entry)} aria-label={`Details for ${entry.title}`} className="absolute inset-0 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-[-2px]">
@@ -33,8 +35,8 @@ export function PersonalTitleCard({ entry, onSelect, onRemove, pending = false, 
       </div>
       <div className="flex items-center gap-2">
         {onPlay ? <button type="button" onClick={onPlay} className={actionClass}><Play className="h-3.5 w-3.5 fill-current" />{playLabel}</button> :
-          <OfficialWatchButton entry={entry} onDetails={onSelect} className={actionClass} />}
-        <button type="button" onClick={() => onSelect(entry)} aria-label={`More information about ${entry.title}`} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/40 text-white hover:border-white hover:bg-white/10"><Info className="h-4 w-4" /></button>
+          <Link href={href ?? buildWatchHref(entry)} onClick={() => rememberPlaybackReturn(entry, experience)} aria-label={`${playLabel} ${entry.title}`} className={actionClass}><Play className="h-3.5 w-3.5 fill-current" />{playLabel}</Link>}
+        <button type="button" onClick={() => onSelect(entry)} aria-label={`More information about ${entry.title}`} className="flex h-11 w-11 items-center justify-center rounded-full border border-white/40 text-white hover:border-white hover:bg-white/10"><Info className="h-4 w-4" /></button>
         {extraAction}
       </div>
       {status && onStatusChange ? <label className="flex items-center gap-2 border-t border-white/10 pt-3 text-xs text-zinc-400">

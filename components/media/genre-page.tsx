@@ -3,11 +3,10 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { LibraryBottomNavigation } from './library-navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronDown } from 'lucide-react';
 import { LoadingIndicator } from '@/components/ui/loading-indicator';
 
-import { useOfficialTitles } from '@/lib/availability/use-availability';
 import type { MediaExperienceConfig } from '@/lib/media/experience';
 import { consumePlaybackReturn } from '@/lib/media/playback-return';
 import type { LibraryMediaEntry, MediaType } from '@/lib/media/types';
@@ -116,21 +115,17 @@ export function GenrePageClient({ experience, initial, initialSort, initialType,
     void load(nextType, nextSort, 1);
   }, [load]);
 
-  const officialEntries = useOfficialTitles(entries);
-  const heroItems = useMemo(() => officialEntries.filter((entry) => entry.backdropUrl).slice(0, 5), [officialEntries]);
-  // Hidden titles leave the end of the page in view, which would otherwise keep loading page after page.
-  const autoLoad = page < 4 || officialEntries.length >= page * 3;
-
   useEffect(() => {
     const sentinel = sentinelRef.current;
-    if (!sentinel || !autoLoad) return;
+    if (!sentinel) return;
     const observer = new IntersectionObserver((items) => {
       if (items[0]?.isIntersecting && !loading && !error && page < totalPages) void load(type, sort, page + 1);
     }, { rootMargin: '800px' });
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [autoLoad, error, load, loading, page, sort, totalPages, type]);
+  }, [error, load, loading, page, sort, totalPages, type]);
 
+  const heroItems = entries.filter((entry) => entry.backdropUrl).slice(0, 5);
 
   return (
     <main className="min-h-dvh bg-[#050505] pb-20 text-white" data-browse-theme="cinema">
@@ -188,11 +183,11 @@ export function GenrePageClient({ experience, initial, initialSort, initialType,
         <h2 className="mb-4 text-lg font-bold md:text-2xl">
           {SORT_OPTIONS.find((option) => option.value === sort)?.label} {tile.name} {type === 'movie' ? 'Movies' : 'TV Shows'}
         </h2>
-        {officialEntries.length === 0 && !loading && !error ? (
-          <p className="py-16 text-center text-zinc-500">{entries.length ? 'None of these titles are on an official service in your country.' : 'No titles found in this genre.'}</p>
+        {entries.length === 0 && !loading && !error ? (
+          <p className="py-16 text-center text-zinc-500">No titles found in this genre.</p>
         ) : (
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8">
-            {!(loading && loadingPage === 1) ? officialEntries.map((entry) => (
+            {!(loading && loadingPage === 1) ? entries.map((entry) => (
               <PosterCard key={`${entry.type}:${entry.id}`} entry={entry} onSelect={setSelectedEntry} />
             )) : null}
             {loading ? Array.from({ length: 6 }, (_, index) => (
@@ -202,9 +197,6 @@ export function GenrePageClient({ experience, initial, initialSort, initialType,
         )}
         <div ref={sentinelRef} className="flex h-20 items-center justify-center">
           {loading ? <LoadingIndicator label={loadingPage === 1 ? 'Loading titles' : 'Loading more titles'} /> : null}
-          {!loading && !error && !autoLoad && page < totalPages ? (
-            <button type="button" onClick={() => void load(type, sort, page + 1)} className="rounded-full border border-white/20 px-5 py-2.5 text-sm font-semibold text-white hover:bg-white/10">Load more titles</button>
-          ) : null}
         </div>
         {error ? (
           <div role="alert" className="flex flex-wrap items-center justify-center gap-3 text-sm text-zinc-400">
@@ -219,6 +211,7 @@ export function GenrePageClient({ experience, initial, initialSort, initialType,
         experience={experience}
         onClose={() => setSelectedEntry(null)}
         onSelectEntry={setSelectedEntry}
+        preferredAnimeLanguage="sub"
         recentlyWatched={[]}
       />
     </main>

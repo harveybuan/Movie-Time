@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback } from 'react';
-import { ExternalLink, Info } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 
 import type { OfferKind, WatchOffer } from '@/lib/availability/types';
@@ -23,25 +23,6 @@ function useRecordWatch(entry: LibraryMediaEntry) {
   }, [entry, signedIn]);
 }
 
-/** The main action for a title: its best official offer, or its details while that is unknown or when there is none. */
-export function OfficialWatchButton({ className, entry, onDetails }: {
-  className: string;
-  entry: LibraryMediaEntry;
-  onDetails: (entry: LibraryMediaEntry) => void;
-}) {
-  const { offers } = useWatchOffers(entry);
-  const record = useRecordWatch(entry);
-  const offer = offers?.[0];
-  if (!offer) {
-    return <button type="button" onClick={() => onDetails(entry)} aria-label={`Where to watch ${entry.title}`} className={className}><Info className="h-4 w-4 shrink-0" />Where to watch</button>;
-  }
-  return (
-    <a href={offer.url} target="_blank" rel="noopener noreferrer" onClick={record} aria-label={`${VERBS[offer.kind]} ${offer.name}: ${entry.title} (opens in a new tab)`} className={className}>
-      <ExternalLink className="h-4 w-4 shrink-0" /><span className="truncate">{VERBS[offer.kind]} {offer.name}</span>
-    </a>
-  );
-}
-
 function countryName(code: string) {
   try {
     return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) ?? code;
@@ -50,9 +31,12 @@ function countryName(code: string) {
   }
 }
 
+/** Extra links below the Play button; nothing is shown for a title without any. */
 export function WatchOptions({ entry }: { entry: LibraryMediaEntry }) {
   const { country, offers } = useWatchOffers(entry);
   const record = useRecordWatch(entry);
+  if (!offers?.length) return null;
+
   const isAnime = entry.provider !== 'tmdb';
   const place = !isAnime && country ? ` (${countryName(country)})` : '';
   const row = (kind: OfferKind, label: string, list: WatchOffer[]) => list.length ? (
@@ -68,12 +52,10 @@ export function WatchOptions({ entry }: { entry: LibraryMediaEntry }) {
   ) : null;
 
   return (
-    <section id="where-to-watch" aria-label="Where to watch">
-      <h3 className="mb-3 text-base font-bold">Where to watch{place}</h3>
-      {offers === undefined ? <p role="status" className="text-sm text-zinc-400">Official options for this title haven’t been confirmed yet.</p>
-        : offers.length === 0 ? <p className="text-sm text-zinc-400">No official streaming service offers this title{isAnime ? ' yet' : ' in your country'}. You can still watch its trailers below.</p>
-        : <div className="space-y-3">{GROUPS.map(([kind, label]) => row(kind, label, offers.filter((offer) => offer.kind === kind)))}</div>}
-      {offers?.length ? <p className="mt-3 text-xs text-zinc-500">{isAnime ? 'Links from AniList. Availability can vary by country.' : <>Availability by <a href="https://www.justwatch.com" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">JustWatch</a>, provided by TMDB. Links open the title’s page on TMDB.</>}</p> : null}
+    <section aria-label="Official streaming services">
+      <h3 className="mb-3 text-base font-bold">Also on official services{place}</h3>
+      <div className="space-y-3">{GROUPS.map(([kind, label]) => row(kind, label, offers.filter((offer) => offer.kind === kind)))}</div>
+      <p className="mt-3 text-xs text-zinc-500">{isAnime ? 'Links from AniList. Availability can vary by country.' : <>Availability by <a href="https://www.justwatch.com" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">JustWatch</a>, provided by TMDB. Links open the title’s page on TMDB.</>}</p>
     </section>
   );
 }

@@ -112,15 +112,3 @@ export function useWatchOffers(entry: Identity | null): { country: string | null
     return { country, offers: key ? offersByKey.get(key)?.offers : undefined };
   }, [current, entries]);
 }
-
-/** Leaves out titles known to have no official option in the visitor's country. */
-export function useOfficialTitles<T extends Identity>(entries: T[], enabled = true): T[] {
-  const current = useAvailabilityVersion(entries);
-  return useMemo(() => {
-    if (!enabled || current === 0) return entries;
-    return entries.filter((entry) => {
-      const key = availabilityKey(entry);
-      return !key || offersByKey.get(key)?.offers.length !== 0;
-    });
-  }, [current, enabled, entries]);
-}
